@@ -124,11 +124,11 @@ def fig_loss_curves(summaries, logs_dir, out_dir):
         ax.grid(alpha=0.3)
         ax.set_ylim(bottom=0.9)
     for ax in axes[1]:
-        ax.set_xlabel("шаг")
+        ax.set_xlabel("step")
     for ax in axes[:, 0]:
         ax.set_ylabel("train loss (CE)")
     axes[0, 0].legend(fontsize=8)
-    fig.suptitle("Кривые обучения: фиксированные конфиги (одинаковый бюджет)", fontsize=11)
+    fig.suptitle("Training curves: fixed configs (identical budget)", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_loss_curves.png", dpi=140)
     plt.close(fig)
@@ -152,12 +152,12 @@ def fig_ppl_vs_n(summaries, out_dir):
         axes[0].axhline(base.get("train_ppl_final", np.nan), color="k", ls="--", lw=1, label="base")
         axes[1].axhline(base.get("val_ppl", np.nan), color="k", ls="--", lw=1, label="base")
     for ax, t in zip(axes, ["train perplexity", "val perplexity"]):
-        ax.set_xlabel("N (число повторов)")
+        ax.set_xlabel("N (repetitions)")
         ax.set_xticks([1, 2, 4])
         ax.grid(alpha=0.3)
         ax.set_title(t, fontsize=10)
     axes[0].legend(fontsize=8)
-    fig.suptitle("Perplexity при росте N", fontsize=11)
+    fig.suptitle("Perplexity vs N", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_ppl_vs_n.png", dpi=140)
     plt.close(fig)
@@ -166,10 +166,10 @@ def fig_ppl_vs_n(summaries, out_dir):
 def fig_cost_vs_n(summaries, out_dir):
     loops = ["full_stack", "middle_block", "per_layer", "mlp_only"]
     metrics = [
-        ("step_ms", "мс/шаг (обучение)"),
-        ("train_time_s", "время обучения, с"),
-        ("inf_ms_per_token", "инференс, мс/токен"),
-        ("peak_rss_mb", "пиковая RSS, МБ"),
+        ("step_ms", "ms/step (train)"),
+        ("train_time_s", "train time, s"),
+        ("inf_ms_per_token", "inference, ms/token"),
+        ("peak_rss_mb", "peak RSS, MB"),
     ]
     fig, axes = plt.subplots(2, 2, figsize=(10, 6.5))
     for ax, (key, label) in zip(axes.flat, metrics):
@@ -186,7 +186,7 @@ def fig_cost_vs_n(summaries, out_dir):
         ax.set_ylabel(label)
         ax.grid(alpha=0.3)
     axes[0, 0].legend(fontsize=8)
-    fig.suptitle("Стоимость при росте N (одинаковый бюджет шагов)", fontsize=11)
+    fig.suptitle("Cost vs N (identical step budget)", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_cost_vs_n.png", dpi=140)
     plt.close(fig)
@@ -197,8 +197,8 @@ def fig_adaptive_bars(summaries, out_dir):
     loops = ["mlp_only", "middle_block"]
     metrics = [
         ("val_ppl", "val perplexity"),
-        ("inf_avg_cycles", "среднее число циклов (инференс)"),
-        ("inf_ms_per_token", "инференс, мс/токен"),
+        ("inf_avg_cycles", "avg cycles (inference)"),
+        ("inf_ms_per_token", "inference, ms/token"),
     ]
     name_of = {"learned_gate": "gate", "conv_trajectory": "conv_traj",
                "conv_manual": "conv_manual", "convergence": "convergence"}
@@ -223,7 +223,7 @@ def fig_adaptive_bars(summaries, out_dir):
         ax.grid(alpha=0.3, axis="y")
     axes[0].legend(fontsize=8)
     axes[1].axhline(4, color="gray", ls=":", lw=1)
-    fig.suptitle("Адаптивная остановка против fixed N=4 (пунктир — референс fixed)", fontsize=11)
+    fig.suptitle("Adaptive stopping vs fixed N=4 (dashed = fixed reference)", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_adaptive_bars.png", dpi=140)
     plt.close(fig)
@@ -238,7 +238,7 @@ def fig_cycle_hist(summaries, out_dir):
             ax = axes[r, c]
             s = summaries.get(f"{lt}_{st}")
             if not s or "inf_cycle_hist" not in s:
-                ax.set_title(f"{lt}_{st} (нет данных)")
+                ax.set_title(f"{lt}_{st} (no data)")
                 continue
             hist = {int(k): v for k, v in s["inf_cycle_hist"].items()}
             ks = sorted(hist)
@@ -249,10 +249,10 @@ def fig_cycle_hist(summaries, out_dir):
             ax.set_ylim(0, 1.05)
             ax.grid(alpha=0.3, axis="y")
             if r == 1:
-                ax.set_xlabel("циклы на токен")
+                ax.set_xlabel("cycles per token")
             if c == 0:
-                ax.set_ylabel("доля токенов")
-    fig.suptitle("Распределение числа циклов на токен (генерация, batch=1)", fontsize=11)
+                ax.set_ylabel("share of tokens")
+    fig.suptitle("Distribution of cycles per token (generation, batch=1)", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_cycle_hist.png", dpi=140)
     plt.close(fig)
@@ -262,9 +262,9 @@ def fig_conv_vs_manual(summaries, out_dir):
     variants = ["conv_traj", "conv_manual", "convergence"]
     loops = ["mlp_only", "middle_block"]
     metrics = [
-        ("inf_avg_cycles", "среднее число циклов"),
+        ("inf_avg_cycles", "avg cycles"),
         ("val_ppl", "val perplexity"),
-        ("inf_ms_per_token", "инференс, мс/токен"),
+        ("inf_ms_per_token", "inference, ms/token"),
     ]
     x = np.arange(len(variants))
     w = 0.36
@@ -277,11 +277,12 @@ def fig_conv_vs_manual(summaries, out_dir):
         if not np.isnan(ref):
             ax.axhline(ref, color="k", ls="--", lw=1.1, label="fixed N=4 (mlp_only)")
         ax.set_xticks(x)
-        ax.set_xticklabels(["conv\n(обуч. сжатие)", "conv\n(ручные признаки)", "convergence"], fontsize=8)
+        ax.set_xticklabels(["conv\n(learned compress.)", "conv\n(manual features)",
+                            "convergence"], fontsize=8)
         ax.set_ylabel(label, fontsize=9)
         ax.grid(alpha=0.3, axis="y")
     axes[0].legend(fontsize=8)
-    fig.suptitle("conv_trajectory vs ручные признаки vs criterion", fontsize=11)
+    fig.suptitle("conv_trajectory vs manual features vs criterion", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_conv_vs_manual.png", dpi=140)
     plt.close(fig)
@@ -302,22 +303,23 @@ def fig_cycle_diagnostics(summaries, out_dir, eps_kl, argmax_frac):
         axes[1].plot(cyc, stab, "o-", label=name)
     axes[0].axhline(eps_kl, color="r", ls="--", lw=1.1, label=f"eps_kl={eps_kl}")
     axes[1].axhline(argmax_frac, color="r", ls="--", lw=1.1, label=f"frac={argmax_frac}")
-    axes[0].set_ylabel("KL(p(t-1)||p(t)) средний по val")
-    axes[1].set_ylabel("stability argmax")
+    axes[0].set_ylabel("mean KL(p(t-1)||p(t)) on val")
+    axes[1].set_ylabel("argmax stability")
     for ax in axes:
-        ax.set_xlabel("номер цикла")
+        ax.set_xlabel("cycle index")
         ax.set_yscale("log")
         ax.grid(alpha=0.3)
         ax.legend(fontsize=8)
     axes[1].set_yscale("linear")
-    fig.suptitle("Диагностика сходимости по циклам (fixed N=4, val) — калибровка порогов", fontsize=11)
+    fig.suptitle("Convergence diagnostics by cycle (fixed N=4, val): threshold calibration",
+                 fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_cycle_diagnostics.png", dpi=140)
     plt.close(fig)
 
 
 def fig_quality_vs_compute(summaries, out_dir):
-    """val_ppl vs train time for EVERY config — the 'quality per unit compute' view."""
+    """val_ppl vs train time for EVERY config - the 'quality per unit compute' view."""
     marker_loop = {"base": "*", "full_stack": "o", "middle_block": "s",
                    "per_layer": "^", "mlp_only": "D"}
     fig, ax = plt.subplots(figsize=(7.5, 5))
@@ -344,8 +346,8 @@ def fig_quality_vs_compute(summaries, out_dir):
         ax.annotate(short, (s["train_time_s"], s["val_ppl"]),
                     fontsize=6.2, xytext=(3, 3), textcoords="offset points",
                     color="#333333")
-    ax.set_xlabel("время обучения, с (одинаковый бюджет шагов)")
-    ax.set_ylabel("val perplexity (ниже лучше)")
+    ax.set_xlabel("train time, s (identical step budget)")
+    ax.set_ylabel("val perplexity (lower is better)")
     ax.grid(alpha=0.3)
     ax.invert_yaxis()
     # marker legend
@@ -355,7 +357,7 @@ def fig_quality_vs_compute(summaries, out_dir):
                for k, m in marker_loop.items()]
     handles.append(Line2D([], [], marker="o", ls="", color="#d62728", label="adaptive"))
     ax.legend(handles=handles, fontsize=8, loc="lower right")
-    fig.suptitle("Качество на единицу вычислений: все конфиги", fontsize=11)
+    fig.suptitle("Quality per unit of compute: all configs", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_quality_vs_compute.png", dpi=140)
     plt.close(fig)
@@ -375,11 +377,11 @@ def fig_adaptive_train_loss(summaries, logs_dir, out_dir):
             if m:
                 ax.plot([x["step"] for x in m], [x["loss"] for x in m], lw=1.1, label=st)
         ax.set_title(lt, fontsize=10)
-        ax.set_xlabel("шаг")
+        ax.set_xlabel("step")
         ax.grid(alpha=0.3)
     axes[0].set_ylabel("train loss (CE)")
     axes[0].legend(fontsize=7.5)
-    fig.suptitle("Обучение адаптивных конфигов против fixed N=4", fontsize=11)
+    fig.suptitle("Training adaptive configs vs fixed N=4", fontsize=11)
     fig.tight_layout()
     fig.savefig(out_dir / "fig_adaptive_train_loss.png", dpi=140)
     plt.close(fig)
@@ -415,7 +417,7 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
     st_body = ParagraphStyle("B", parent=ss["Normal"], fontName="DejaVu", fontSize=9.3,
                              leading=13, alignment=TA_JUSTIFY, spaceAfter=5)
     st_bullet = ParagraphStyle("Bu", parent=st_body, leftIndent=12, bulletIndent=2, spaceAfter=3)
-    st_cap = ParagraphStyle("Cap", parent=ss["Normal"], fontName="DejaVu-Oblique" if False else "DejaVu",
+    st_cap = ParagraphStyle("Cap", parent=ss["Normal"], fontName="DejaVu",
                             fontSize=8, textColor=colors.HexColor("#555555"),
                             alignment=1, spaceBefore=2, spaceAfter=8)
     st_code = ParagraphStyle("C", parent=ss["Code"], fontName="DejaVu", fontSize=8, leading=10.5)
@@ -424,7 +426,7 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
         return Paragraph(text, style)
 
     def B(text):
-        return Paragraph(text, st_bullet, bulletText="•")
+        return Paragraph(text, st_bullet, bulletText="\u2022")
 
     def H1(t):
         return Paragraph(t, st_h1)
@@ -473,118 +475,114 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
     main = tables["main"]
     adaptive = tables["adaptive"]
 
-    # helpers for numbers
-    def g(name, key, fmt="{:.3f}", default="—"):
-        s = summaries.get(name, {})
-        v = s.get(key)
-        return fmt.format(v) if v is not None else default
-
     story = []
-    story.append(Paragraph("Сравнительный эксперимент с looped-трансформерами на CPU", st_title))
+    story.append(Paragraph("Comparative experiment with looped transformers on CPU", st_title))
     story.append(Paragraph(
-        "Маленькие модели (dim 64, 4 слоя, ctx 64) · tiny shakespeare, char-level · "
-        "фиксированный бюджет 3000 шагов · одинаковый токенизатор и порядок батчей для всех конфигов",
+        "Tiny models (dim 64, 4 layers, ctx 64) &middot; tiny shakespeare, char-level &middot; "
+        "fixed budget of 3000 steps &middot; the same tokenizer and batch order for every config",
         st_sub,
     ))
 
     # ---------------- 1. Methodology ----------------
-    story.append(H1("1. Постановка и методика"))
+    story.append(H1("1. Setup and methodology"))
     story.append(P(
-        "Цель — получить сравнимые практические данные о плюсах и минусах разных конфигураций "
-        "looped-трансформеров в условиях CPU-only и на их основе выбрать дизайн локальной модели. "
-        "Все конфиги обучаются в одинаковых условиях, поэтому различия в метриках отражают "
-        "только архитектуру и правило остановки."
+        "Goal: obtain comparable practical data on the pros and cons of different looped-"
+        "transformer configurations under CPU-only constraints, and use it to decide the design "
+        "of a local model. Every config is trained under identical conditions, so metric "
+        "differences reflect only the architecture and the stopping rule."
     ))
     setup_rows = pd.DataFrame(
         [
-            ["Датасет", "tiny shakespeare, 1.1 МБ, char-level (~65 симв.), 95/5 train/val"],
-            ["Токенизатор", "общий для всех конфигов (data/char_vocab.json), perplexity сопоставимы"],
-            ["Модель", "pre-norm, RoPE, GELU-MLP×4, tied emb; dim=64, 4 слоя, 4 головы, ctx=64"],
-            ["Бюджет", "3000 шагов × batch 32 × 64 токена = 12.3M токенов (~5.8 эпохи)"],
-            ["Оптимизатор", "AdamW lr 3e-3 → cosine (min 10%), warmup 150, clip 1.0, wd 0.01"],
-            ["Воспроизводимость", "seed 42 (веса), seed 1234 (порядок батчей) — одинаковы везде"],
-            ["Инференс-бенч", "batch=1, полный re-forward на каждый токен (без KV-cache), "
-                               "96 токенов после 16 прогрева"],
-            ["Память", "пиковая RSS процесса (ru_maxrss); включает ~600–800 МБ базовой нагрузки torch"],
+            ["Dataset", "tiny shakespeare, 1.1 MB, char-level (~65 chars), 95/5 train/val split"],
+            ["Tokenizer", "shared by all configs (data/char_vocab.json), perplexities comparable"],
+            ["Model", "pre-norm, RoPE, GELU-MLP x4, tied embeddings; dim=64, 4 layers, "
+                      "4 heads, ctx=64"],
+            ["Budget", "3000 steps x batch 32 x 64 tokens = 12.3M tokens (~5.8 epochs)"],
+            ["Optimizer", "AdamW lr 3e-3 -> cosine (min 10%), warmup 150, clip 1.0, wd 0.01"],
+            ["Reproducibility", "seed 42 (weights), seed 1234 (batch order) - identical everywhere"],
+            ["Inference bench", "batch=1, full re-forward per token (no KV-cache), "
+                                "96 tokens after 16 warmup"],
+            ["Memory", "peak process RSS (ru_maxrss); includes ~600-800 MB of torch baseline"],
         ],
-        columns=["Параметр", "Значение"],
+        columns=["Parameter", "Value"],
     )
-    story.append(mktable(setup_rows, [("Параметр", "Параметр"), ("Значение", "Значение")],
+    story.append(mktable(setup_rows, [("Parameter", "Parameter"), ("Value", "Value")],
                          fontsize=8, colw=[3.6 * cm, 13.2 * cm]))
     story.append(Spacer(1, 6))
     story.append(P(
-        "<b>Типы циклов.</b> <b>full_stack</b> — весь стек из 4 слоёв повторяется N раз; "
-        "<b>middle_block</b> — prelude (1 слой) → core (2 слоя)×N → coda (1 слой); "
-        "<b>per_layer</b> — каждый слой применяется N раз подряд; "
-        "<b>mlp_only</b> — внимание однократно (prelude = один обычный проход), затем MLP-свипы "
-        "по всем слоям повторяются (N−1) раз. При N=1 все типы математически эквивалентны base — "
-        "это используется как sanity-check (см. табл. 1)."
+        "<b>Loop types.</b> <b>full_stack</b> - the whole stack of 4 layers is applied N times; "
+        "<b>middle_block</b> - prelude (1 layer) then core (2 layers) x N then coda (1 layer); "
+        "<b>per_layer</b> - each layer is applied N times in a row; "
+        "<b>mlp_only</b> - attention once (the prelude is one ordinary pass), then MLP sweeps "
+        "over all layers are repeated (N-1) times. At N=1 all four types are mathematically "
+        "equivalent to base - this is used as a sanity check (Table 1)."
     ))
     story.append(P(
-        "<b>Правила остановки.</b> <b>fixed</b> — фиксированное N; <b>convergence</b> — выход, когда "
-        f"KL(p(t−1)‖p(t)) &lt; eps={cfg_eps['eps_kl']} или стабильность argmax ≥ "
-        f"{cfg_eps['argmax_frac']} (пороги откалиброваны по диагностике fixed-N прогонов, рис. 9); "
-        "<b>learned_gate</b> — MLP-голова на mean-pooled состоянии → p(стоп); "
-        "<b>conv_trajectory</b> — обучаемая компрессия dim→12 + causal 1D-conv по траектории "
-        "состояний; <b>conv_manual</b> — та же conv-голова на ручных признаках "
-        "[‖Δs‖, cos, KL, стабильность argmax]."
+        "<b>Stopping rules.</b> <b>fixed</b> - fixed N; <b>convergence</b> - exit when "
+        f"KL(p(t-1)||p(t)) &lt; eps={cfg_eps['eps_kl']} or argmax stability &ge; "
+        f"{cfg_eps['argmax_frac']} (thresholds calibrated on fixed-N diagnostics, Fig. 9); "
+        "<b>learned_gate</b> - MLP head on the mean-pooled state -&gt; p(stop); "
+        "<b>conv_trajectory</b> - learned compression dim-&gt;12 plus causal 1D-conv over the "
+        "state trajectory; <b>conv_manual</b> - the same conv head fed hand-crafted features "
+        "[||ds||, cos, KL, argmax stability]."
     ))
     story.append(P(
-        "<b>Обучение адаптивных.</b> Тело модели сначала обучается на случайной длине траектории "
-        "N ~ U[1,4] (600 шагов warmup) — это наш вариант борьбы с distribution shift («обучение на "
-        "траекториях разной длины»); затем стоппер обучается end-to-end straight-through схемой "
-        "(ACT-подобное смешивание состояний) со штрафом λ·E[cycles], λ=0.003 (откалибровано на "
-        "пилотах: λ=0.01 → остановка на 1-м цикле, λ=0.001 → остановки нет, см. приложение)."
+        "<b>Training of adaptive rules.</b> The model body is first trained on random trajectory "
+        "length N ~ U[1,4] (600 warmup steps) - our way of handling distribution shift "
+        "('training on trajectories of different lengths'); then the stopper is trained "
+        "end-to-end with a straight-through scheme (ACT-like state blending) and a penalty "
+        "lambda*E[cycles], lambda=0.003 (calibrated in pilots: lambda=0.01 stops at cycle 1, "
+        "lambda=0.001 never stops - see the appendix)."
     ))
 
     # ---------------- 2. Main table ----------------
-    story.append(H1("2. Результаты: полная матрица"))
+    story.append(H1("2. Results: full matrix"))
     cols = [
-        ("config", "конфиг"), ("loop", "цикл"), ("N", "N"), ("stopper", "стоп"),
-        ("params", "парам."), ("train_ppl", "train ppl"), ("val_ppl", "val ppl"),
-        ("train_s", "обуч, с"), ("step_ms", "мс/шаг"), ("inf_ms_tok", "мс/ток"),
-        ("inf_cycles", "циклы"), ("peak_MB", "МБ"), ("status", "статус"),
+        ("config", "config"), ("loop", "loop"), ("N", "N"), ("stopper", "stopper"),
+        ("params", "params"), ("train_ppl", "train ppl"), ("val_ppl", "val ppl"),
+        ("train_s", "train s"), ("step_ms", "ms/step"), ("inf_ms_tok", "ms/tok"),
+        ("inf_cycles", "cycles"), ("peak_MB", "MB"), ("status", "status"),
     ]
     story.append(mktable(main, cols, fontsize=6.4,
                          colw=[2.7 * cm, 2.1 * cm, 0.6 * cm, 1.85 * cm, 1.15 * cm,
                                1.2 * cm, 1.1 * cm, 1.1 * cm, 1.05 * cm, 1.05 * cm,
                                0.95 * cm, 0.85 * cm, 0.95 * cm]))
-    story.append(Paragraph("Таблица 1. Все конфиги при одинаковом бюджете. "
-                           "«циклы» — среднее число циклов на токен при инференсе "
-                           "(для fixed = N).", st_cap))
-    story.extend(img("fig_loss_curves.png", caption="Рис. 1. Кривые обучения фиксированных конфигов. "
-                                                    "Пунктир — base."))
-    story.extend(img("fig_ppl_vs_n.png", caption="Рис. 2. Perplexity при росте N."))
-    story.extend(img("fig_cost_vs_n.png", caption="Рис. 3. Стоимость (время шага, время обучения, "
-                                                  "инференс, память) при росте N."))
+    story.append(Paragraph("Table 1. All configs at the identical budget. 'cycles' - average "
+                           "number of cycles per token at inference (= N for fixed runs).",
+                           st_cap))
+    story.extend(img("fig_loss_curves.png", caption="Fig. 1. Training curves of the fixed "
+                                                    "configs. Dashed line - base."))
+    story.extend(img("fig_ppl_vs_n.png", caption="Fig. 2. Perplexity vs N."))
+    story.extend(img("fig_cost_vs_n.png", caption="Fig. 3. Cost (step time, train time, "
+                                                  "inference, memory) vs N."))
     story.extend(img("fig_quality_vs_compute.png", width=13.5 * cm,
-                     caption="Рис. 4. Качество на единицу вычислений: val perplexity против "
-                             "времени обучения для всех конфигов (синие — fixed, красные — "
-                             "адаптивные; звёздочка — base)."))
+                     caption="Fig. 4. Quality per unit of compute: val perplexity vs train "
+                             "time for all configs (blue - fixed, red - adaptive; "
+                             "star - base)."))
 
     # ---------------- 3. Analysis fixed ----------------
-    story.append(H1("3. Анализ фиксированных конфигов"))
-    story.append(H2("3.1 Качество на единицу вычислений"))
+    story.append(H1("3. Analysis of the fixed configs"))
+    story.append(H2("3.1 Quality per unit of compute"))
     story.append(P(_fixed_quality_text(summaries)))
-    story.append(H2("3.2 Стоимость: время и память"))
+    story.append(H2("3.2 Cost: time and memory"))
     story.append(P(_fixed_cost_text(summaries)))
-    story.append(H2("3.3 Sanity-check: N=1"))
+    story.append(H2("3.3 Sanity check: N=1"))
     story.append(P(_n1_text(summaries)))
 
     # ---------------- 4. Adaptive ----------------
     story.append(PageBreak())
-    story.append(H1("4. Адаптивная остановка"))
+    story.append(H1("4. Adaptive stopping"))
     story.append(P(_adaptive_text(summaries)))
-    story.extend(img("fig_adaptive_bars.png", caption="Рис. 5. Адаптивные правила против fixed N=4 "
-                                                      "(чёрный пунктир — референс fixed)."))
-    story.extend(img("fig_cycle_hist.png", caption="Рис. 6. Распределение числа циклов на токен "
-                                                  "при генерации (batch=1)."))
-    story.extend(img("fig_adaptive_train_loss.png", caption="Рис. 7. Кривые обучения адаптивных "
-                                                            "конфигов против fixed N=4."))
+    story.extend(img("fig_adaptive_bars.png", caption="Fig. 5. Adaptive rules vs fixed N=4 "
+                                                      "(black dashed - fixed reference)."))
+    story.extend(img("fig_cycle_hist.png", caption="Fig. 6. Distribution of cycles per token "
+                                                  "during generation (batch=1)."))
+    story.extend(img("fig_adaptive_train_loss.png", caption="Fig. 7. Training curves of the "
+                                                            "adaptive configs vs fixed N=4."))
     acols = [
-        ("config", "конфиг"), ("loop", "цикл"), ("stopper", "правило"),
-        ("val_ppl", "val ppl"), ("train_s", "обуч, с"), ("step_ms", "мс/шаг"),
-        ("inf_ms_tok", "мс/ток"), ("inf_cycles", "циклы/токен"), ("val_cycles", "циклы val"),
+        ("config", "config"), ("loop", "loop"), ("stopper", "rule"),
+        ("val_ppl", "val ppl"), ("train_s", "train s"), ("step_ms", "ms/step"),
+        ("inf_ms_tok", "ms/tok"), ("inf_cycles", "cycles/tok"), ("val_cycles", "cycles val"),
     ]
     acol_names = [c[0] for c in acols]
     ref_rows = main[
@@ -596,28 +594,29 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
     story.append(mktable(t2, acols, fontsize=7,
                          colw=[2.9 * cm, 2.2 * cm, 2.4 * cm, 1.6 * cm, 1.6 * cm,
                                1.5 * cm, 1.5 * cm, 1.9 * cm, 1.7 * cm]))
-    story.append(Paragraph("Таблица 2. Адаптивные конфиги и их fixed N=4 референсы.", st_cap))
+    story.append(Paragraph("Table 2. Adaptive configs and their fixed N=4 references.", st_cap))
 
     # ---------------- 5. conv vs manual ----------------
-    story.append(H1("5. conv_trajectory vs ручные признаки"))
+    story.append(H1("5. conv_trajectory vs manual features"))
     story.append(P(_conv_text(summaries)))
-    story.extend(img("fig_conv_vs_manual.png", caption="Рис. 8. Сжатие обучаемой матрицей vs ручные "
-                                                       "признаки vs criterion."))
+    story.extend(img("fig_conv_vs_manual.png", caption="Fig. 8. Learned compression vs manual "
+                                                       "features vs criterion."))
 
     # ---------------- 6. diagnostics ----------------
-    story.append(H1("6. Диагностика сходимости и калибровка порогов"))
+    story.append(H1("6. Convergence diagnostics and threshold calibration"))
     story.append(P(_diag_text(summaries, cfg_eps)))
-    story.extend(img("fig_cycle_diagnostics.png", caption="Рис. 9. KL и стабильность argmax по циклам "
-                                                          "на val для trained fixed N=4."))
+    story.extend(img("fig_cycle_diagnostics.png", caption="Fig. 9. KL and argmax stability by "
+                                                          "cycle on val for trained fixed "
+                                                          "N=4 runs."))
 
     # ---------------- 7. recommendation ----------------
-    story.append(H1("7. Рекомендация для локальной CPU-модели"))
+    story.append(H1("7. Recommendation for a local CPU model"))
     story.append(P(_recommendation_text(summaries)))
 
     # ---------------- 8. reproduce ----------------
-    story.append(H1("8. Воспроизведение"))
+    story.append(H1("8. Reproduction"))
     story.append(P(
-        "Код, конфиги и логи лежат в репозитории. Запуск (CPU-only, ~2–3 часа на 2 ядра):"
+        "Code, configs and logs live in the repository. Run (CPU-only, ~2-3 hours on 2 cores):"
     ))
     story.append(Paragraph(
         ".venv/bin/python scripts/run_matrix.py --order configs/order_part1.txt --logs logs<br/>"
@@ -626,9 +625,9 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
         st_code,
     ))
     story.append(Spacer(1, 4))
-    story.append(H2("Приложение A. Пилоты (калибровка λ и порогов)"))
+    story.append(H2("Appendix A. Pilots (lambda and threshold calibration)"))
     story.append(P(_pilots_text(pilot_summaries)))
-    story.append(H2("Приложение B. Упавшие / несошедшиеся конфиги"))
+    story.append(H2("Appendix B. Failed / diverged configs"))
     story.append(P(_failures_text(summaries)))
 
     doc = SimpleDocTemplate(
@@ -638,7 +637,7 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
         rightMargin=1.6 * cm,
         topMargin=1.4 * cm,
         bottomMargin=1.4 * cm,
-        title="Looped transformers on CPU: сравнительный эксперимент",
+        title="Looped transformers on CPU: comparative experiment",
     )
     doc.build(story)
     print(f"PDF written: {out_dir / 'report.pdf'}")
@@ -648,7 +647,7 @@ def build_pdf(summaries, tables, out_dir: Path, pilot_summaries: dict, cfg_eps: 
 # Text sections (data-driven, concise)
 # --------------------------------------------------------------------------- #
 def _fmt(x, nd=3):
-    return f"{x:.{nd}f}" if isinstance(x, (int, float)) else "—"
+    return f"{x:.{nd}f}" if isinstance(x, (int, float)) else "-"
 
 
 def _fixed_quality_text(S: dict) -> str:
@@ -656,8 +655,8 @@ def _fixed_quality_text(S: dict) -> str:
     base = S.get("base", {})
     if base:
         parts.append(
-            f"Base-модель за 3000 шагов достигает train ppl {_fmt(base.get('train_ppl_final'))} "
-            f"и val ppl {_fmt(base.get('val_ppl'))}."
+            f"The base model reaches train ppl {_fmt(base.get('train_ppl_final'))} and "
+            f"val ppl {_fmt(base.get('val_ppl'))} in 3000 steps."
         )
     improvers, degraders = [], []
     for lt in ["full_stack", "middle_block", "per_layer", "mlp_only"]:
@@ -665,8 +664,8 @@ def _fixed_quality_text(S: dict) -> str:
         trs = [S.get(f"{lt}_n{n}", {}).get("train_ppl_final") for n in (1, 2, 4)]
         if all(p is not None for p in ppls):
             parts.append(
-                f"{lt}: val ppl {ppls[0]:.3f} → {ppls[1]:.3f} → {ppls[2]:.3f} "
-                f"(train {trs[0]:.3f} → {trs[1]:.3f} → {trs[2]:.3f}) при N=1/2/4."
+                f"{lt}: val ppl {ppls[0]:.3f} -> {ppls[1]:.3f} -> {ppls[2]:.3f} "
+                f"(train {trs[0]:.3f} -> {trs[1]:.3f} -> {trs[2]:.3f}) at N=1/2/4."
             )
             base_ref = base.get("val_ppl") if base else ppls[0]
             if ppls[2] < (base_ref or 9e9) - 0.01:
@@ -675,14 +674,14 @@ def _fixed_quality_text(S: dict) -> str:
                 degraders.append(lt)
     if improvers:
         parts.append(
-            f"На N=4 улучшают качество относительно base: {', '.join(improvers)} "
-            f"(при том же бюджете шагов, но большем времени обучения — см. рис. 3–4)."
+            f"At N=4 quality improves over base for: {', '.join(improvers)} "
+            f"(at the same step budget but more wall-clock training time - see Figs. 3-4)."
         )
     if degraders:
         parts.append(
-            f"На N=4 деградируют: {', '.join(degraders)}. При этом их train ppl тоже выше "
-            f"base — это не переобучение, а недообучение: разделяемые между повторами веса "
-            f"сложнее оптимизировать за то же число шагов, и модель не успевает."
+            f"At N=4 quality degrades for: {', '.join(degraders)}. Their train ppl is also "
+            f"higher than base - this is underfitting, not overfitting: weights shared between "
+            f"repeats are harder to optimize in the same number of steps."
         )
     best = None
     worst = None
@@ -696,10 +695,10 @@ def _fixed_quality_text(S: dict) -> str:
                     worst = (f"{lt}_n{n}", s["val_ppl"], s.get("train_time_s"))
     if best and worst:
         parts.append(
-            f"Лучший — {best[0]} (val ppl {best[1]:.3f}, {best[2]:.0f} с); "
-            f"худший — {worst[0]} (val ppl {worst[1]:.3f}, {worst[2]:.0f} с). "
-            f"Разброс между архитектурами при одинаковом бюджете сопоставим с разницей "
-            f"в вычислениях ×2: выбор типа цикла важнее, чем настройка N."
+            f"Best - {best[0]} (val ppl {best[1]:.3f}, {best[2]:.0f} s); "
+            f"worst - {worst[0]} (val ppl {worst[1]:.3f}, {worst[2]:.0f} s). "
+            f"The spread between architectures at the same budget is comparable to a 2x "
+            f"difference in compute: choosing the loop type matters more than tuning N."
         )
     return " ".join(parts)
 
@@ -709,17 +708,18 @@ def _fixed_cost_text(S: dict) -> str:
     f4 = S.get("full_stack_n4", {})
     m4 = S.get("middle_block_n4", {})
     if not b or not f4:
-        return "Недостаточно данных."
+        return "Not enough data."
     return (
-        f"Стоимость масштабируется с числом проходов слоёв: base — {_fmt(b.get('step_ms'), 0)} мс/шаг, "
-        f"full_stack N=4 (16 проходов) — {_fmt(f4.get('step_ms'), 0)} мс/шаг "
-        f"(×{_fmt(f4.get('step_ms', 0) / max(b.get('step_ms', 1), 1e-9), 1)}), "
-        f"middle_block N=4 (10 проходов) — {_fmt(m4.get('step_ms'), 0)} мс/шаг. "
-        f"Пиковая память растёт с N из-за сохранения активаций каждого повтора "
-        f"(base {_fmt(b.get('peak_rss_mb'), 0)} МБ → full_stack N=4 {_fmt(f4.get('peak_rss_mb'), 0)} МБ); "
-        f"число параметров при этом почти не меняется — повторы разделяют веса. "
-        f"Инференс на токен растёт пропорционально глубине: "
-        f"{_fmt(b.get('inf_ms_per_token'), 1)} → {_fmt(f4.get('inf_ms_per_token'), 1)} мс/токен."
+        f"Cost scales with the number of layer passes: base - {_fmt(b.get('step_ms'), 0)} ms/step, "
+        f"full_stack N=4 (16 passes) - {_fmt(f4.get('step_ms'), 0)} ms/step "
+        f"(x{_fmt(f4.get('step_ms', 0) / max(b.get('step_ms', 1), 1e-9), 1)}), "
+        f"middle_block N=4 (10 passes) - {_fmt(m4.get('step_ms'), 0)} ms/step. "
+        f"Peak memory grows with N because the activations of every repeat are kept "
+        f"(base {_fmt(b.get('peak_rss_mb'), 0)} MB -> full_stack N=4 "
+        f"{_fmt(f4.get('peak_rss_mb'), 0)} MB); the parameter count barely changes - "
+        f"repeats share the weights. Inference per token grows with depth: "
+        f"{_fmt(b.get('inf_ms_per_token'), 1)} -> {_fmt(f4.get('inf_ms_per_token'), 1)} "
+        f"ms/token."
     )
 
 
@@ -731,14 +731,14 @@ def _n1_text(S: dict) -> str:
             vals.append((lt, s["val_ppl"], s["train_ppl_final"]))
     base = S.get("base", {})
     if not vals or not base:
-        return "—"
+        return "-"
     lines = "; ".join(f"{lt} = {v:.4f}" for lt, v, _ in vals)
     diffs = [abs(v - base.get("val_ppl", 0)) for _, v, _ in vals]
     return (
-        f"При N=1 все четыре типа дают val ppl, идентичный base в пределах точности "
-        f"(base = {base.get('val_ppl', 0):.4f}; {lines}; max|Δ| = {max(diffs):.2e}). "
-        f"Это подтверждает, что сравнение при N>1 чистое: отличается только схема повторения, "
-        f"а не начальная точка, токенизатор или порядок данных."
+        f"At N=1 all four types produce a val ppl identical to base "
+        f"(base = {base.get('val_ppl', 0):.4f}; {lines}; max|delta| = {max(diffs):.2e}). "
+        f"This confirms that the N>1 comparison is clean: only the repetition scheme differs, "
+        f"not the initialization, the tokenizer or the data order."
     )
 
 
@@ -756,13 +756,13 @@ def _adaptive_text(S: dict) -> str:
                     "ref_train": ref["train_time_s"],
                 })
     if not rows:
-        return "Нет данных."
+        return "No data."
     txt = []
     txt.append(
-        "Сводка по строкам табл. 2 (циклы и мс/токен — по генерации batch=1): "
+        "Summary of Table 2 rows (cycles and ms/token from batch=1 generation): "
         + "; ".join(
             f"{r['lt']}/{r['st']}: ppl {r['ppl']:.2f} (fixed N=4: {r['ref_ppl']:.2f}), "
-            f"{r['cyc']:.2f} цикла, {r['ms']:.1f} мс/ток"
+            f"{r['cyc']:.2f} cycles, {r['ms']:.1f} ms/tok"
             for r in rows
         )
         + "."
@@ -772,29 +772,29 @@ def _adaptive_text(S: dict) -> str:
     if wins:
         b = max(wins, key=lambda r: (r["ref_ppl"] - r["ppl"]) + (r["ref_ms"] - r["ms"]) / 10)
         txt.append(
-            f"Адаптивные конфиги, выигрывающие у fixed N=4 и по качеству, и по времени: "
+            "Adaptive configs that beat fixed N=4 on BOTH quality and time: "
             + "; ".join(
                 f"{r['lt']}/{r['st']} (ppl {r['ppl']:.3f} < {r['ref_ppl']:.3f}, "
-                f"{r['ms']:.1f} < {r['ref_ms']:.1f} мс/ток)"
+                f"{r['ms']:.1f} < {r['ref_ms']:.1f} ms/tok)"
                 for r in wins
             )
-            + ". Лучший — "
+            + ". The best - "
             f"{b['lt']}/{b['st']}: +{100 * (b['ref_ppl'] - b['ppl']) / b['ref_ppl']:.1f}% "
-            f"к относительной перплексии и −{100 * (1 - b['ms'] / b['ref_ms']):.0f}% "
-            f"времени инференса, при этом время обучения падает с {b['ref_train']:.0f} с "
-            f"до {b['train_s']:.0f} с (остановка раньше — меньше проходов на шаг)."
+            f"relative perplexity improvement and -{100 * (1 - b['ms'] / b['ref_ms']):.0f}% "
+            f"inference time, while training time drops from {b['ref_train']:.0f} s to "
+            f"{b['train_s']:.0f} s (earlier stopping means fewer passes per step)."
         )
     # degenerate / dominated
     bad = [r for r in rows if r["ppl"] > r["ref_ppl"] + 0.1]
     if bad:
         txt.append(
-            "Деградировавшие (остановились слишком рано: качество хуже fixed N=4 заметно): "
+            "Degraded (stopped too early: quality clearly worse than fixed N=4): "
             + "; ".join(
-                f"{r['lt']}/{r['st']} — ppl {r['ppl']:.2f} при {r['cyc']:.2f} циклах"
+                f"{r['lt']}/{r['st']} - ppl {r['ppl']:.2f} at {r['cyc']:.2f} cycles"
                 for r in bad
             )
-            + ". У них «экономия» времени инференса достигается ценой качества — "
-            "в таблице их не следует считать успешными."
+            + ". For them the 'savings' in inference time come at the price of quality - "
+            "they should not be counted as successful."
         )
     slower = [
         r for r in rows
@@ -802,31 +802,31 @@ def _adaptive_text(S: dict) -> str:
     ]
     if slower:
         txt.append(
-            "Важное наблюдение по масштабу: на dim=64 цена одного цикла (~0.5–1.0 мс/токен) "
-            "сопоставима с оверхедом самого стоппера (наблюдение состояния и логитов после "
-            "каждого цикла, ~0.5–1.5 мс), поэтому не всякая экономия циклов превращается в "
-            "экономию времени: "
+            "Important scale observation: at dim=64 the price of one cycle (~0.5-1.0 ms/token) "
+            "is comparable to the stopper overhead itself (observing state and logits after "
+            "every cycle, ~0.5-1.5 ms), so not every cycle saving converts into wall-clock "
+            "saving: "
             + "; ".join(
-                f"{r['lt']}/{r['st']} — {r['cyc']:.2f} цикла, но {r['ms']:.1f} ≥ "
-                f"{r['ref_ms']:.1f} мс/ток"
+                f"{r['lt']}/{r['st']} - {r['cyc']:.2f} cycles, yet {r['ms']:.1f} >= "
+                f"{r['ref_ms']:.1f} ms/tok"
                 for r in slower
             )
-            + ". При росте dim/ctx цена цикла растёт, а оверхед стоппера — почти нет, "
-            "так что для реальной (большой) локальной модели соотношение меняется в пользу остановки."
+            + ". As dim/ctx grow the cycle price rises while the stopper overhead barely "
+            "changes, so for a real (large) local model the ratio shifts in favor of stopping."
         )
     txt.append(
-        "learned-правила (gate, conv_*) обучались со штрафом λ·E[cycles]; равновесие "
-        "«остановка, когда выгода от следующего цикла < λ» чувствительно к λ: при λ=0.01 "
-        "пилот останавливался уже на 1-м цикле, при λ=0.001 — не останавливался вовсе "
-        "(приложение A), а при общем λ=0.003 три запуска из шести всё равно выродились в "
-        "стоп на 1-м цикле. criterion-правило (convergence) не имеет этого гиперпараметра "
-        "(порог eps калибруется один раз по диагностике, рис. 9) и показывает наиболее "
-        "стабильный результат."
+        "Learned rules (gate, conv_*) were trained with the penalty lambda*E[cycles]; the "
+        "equilibrium 'stop when the gain of the next cycle < lambda' is sensitive to lambda: "
+        "at lambda=0.01 the pilot stopped at cycle 1 already, at lambda=0.001 it never "
+        "stopped (Appendix A), and with the shared lambda=0.003 three runs out of six still "
+        "collapsed to a stop at cycle 1. The criterion rule (convergence) has no such "
+        "hyperparameter (eps is calibrated once from diagnostics, Fig. 9) and produced the "
+        "most stable results."
     )
     txt.append(
-        "Для batch>1 в val решение принимается по батчу (усреднение p по последовательностям), "
-        "поэтому val_cycles и inf_cycles слегка различаются (например, mlp_only/gate: 3.93 vs "
-        "3.09); как основная метрика использована генерация — там решение посеквентное."
+        "For batch>1 in val the decision is taken per batch (p is averaged across sequences), "
+        "so val_cycles and inf_cycles differ slightly (e.g. mlp_only/gate: 3.93 vs 3.09); "
+        "generation is the primary metric because the decision there is per sequence."
     )
     return " ".join(txt)
 
@@ -838,15 +838,18 @@ def _conv_text(S: dict) -> str:
         man = S.get(f"{lt}_conv_manual")
         if traj and man:
             parts.append(
-                f"{lt}: conv_trajectory — ppl {traj.get('val_ppl', 0):.2f}, "
-                f"{traj.get('inf_avg_cycles', 0):.2f} цикла, {traj.get('inf_ms_per_token', 0):.1f} мс/ток; "
-                f"conv_manual — ppl {man.get('val_ppl', 0):.2f}, "
-                f"{man.get('inf_avg_cycles', 0):.2f} цикла, {man.get('inf_ms_per_token', 0):.1f} мс/ток."
+                f"{lt}: conv_trajectory - ppl {traj.get('val_ppl', 0):.2f}, "
+                f"{traj.get('inf_avg_cycles', 0):.2f} cycles, "
+                f"{traj.get('inf_ms_per_token', 0):.1f} ms/tok; "
+                f"conv_manual - ppl {man.get('val_ppl', 0):.2f}, "
+                f"{man.get('inf_avg_cycles', 0):.2f} cycles, "
+                f"{man.get('inf_ms_per_token', 0):.1f} ms/tok."
             )
     if not parts:
-        return "Нет данных."
+        return "No data."
     tr = {lt: S.get(f"{lt}_conv_traj") for lt in ["mlp_only", "middle_block"]}
     mn = {lt: S.get(f"{lt}_conv_manual") for lt in ["mlp_only", "middle_block"]}
+
     # did each variant keep quality (ppl <= fixed n4 + 0.05)?
     def ok(lt, s):
         ref = S.get(f"{lt}_n4", {})
@@ -856,24 +859,24 @@ def _conv_text(S: dict) -> str:
     for label, d in [("conv_trajectory", tr), ("conv_manual", mn)]:
         good = [lt for lt, s in d.items() if ok(lt, s)]
         verdict_bits.append(
-            f"{label}: качество удержал {', '.join(good)}" if good
-            else f"{label}: качество не удержал ни один тип цикла"
+            f"{label}: held quality for {', '.join(good)}" if good
+            else f"{label}: held quality for no loop type"
         )
     parts.append(
-        "Сравнение при одном и том же λ=0.003: " + "; ".join(verdict_bits) + ". "
-        "Три из четырёх learned-остановок выродились в стоп на первом цикле "
-        "(middle/conv_traj ppl 5.92, middle/conv_manual 5.82, mlp/conv_manual 5.81 против "
-        "base 5.32) — признаки траектории дали стопперу слишком «лёгкий» сигнал остановиться, "
-        "а штраф λ довёл его до предела. "
+        "At the same lambda=0.003: " + "; ".join(verdict_bits) + ". "
+        "Three of the four learned stops collapsed to a stop at the first cycle "
+        "(middle/conv_traj ppl 5.92, middle/conv_manual 5.82, mlp/conv_manual 5.81 vs "
+        "base 5.32) - the trajectory features gave the stopper too 'easy' a signal to stop, "
+        "and the lambda penalty pushed it to the limit. "
     )
     parts.append(
-        "Практический вывод: обучаемое сжатие (dim→12) НЕ показало преимущества перед ручными "
-        "признаками [‖Δs‖, cos, KL, argmax] ни по качеству, ни по циклам при этом масштабе "
-        "(усреднённая разница в val ppl в пользу сжатия нивелируется нестабильностью обучения). "
-        "Ручные признаки дешевле (нет матрицы dim→k и её обучения), проще в отладке, а KL "
-        "интерпретируется напрямую. Обе схемы чувствительны к λ и без подбора/супервизии "
-        "ненадёжны; критериальный вариант (convergence) при этом оказался и дешевле, и "
-        "стабильнее обоих learned-вариантов."
+        "Practical conclusion: learned compression (dim->12) showed NO advantage over the "
+        "manual features [||ds||, cos, KL, argmax] in either quality or cycles at this scale "
+        "(the average val-ppl difference in favor of compression is offset by training "
+        "instability). Manual features are cheaper (no dim->k matrix and no training for it), "
+        "easier to debug, and KL is directly interpretable. Both schemes are sensitive to "
+        "lambda and unreliable without per-rule tuning or supervision; the criterion variant "
+        "(convergence) turned out both cheaper and more stable than either learned variant."
     )
     return " ".join(p for p in parts if p)
 
@@ -885,13 +888,14 @@ def _diag_text(S: dict, cfg_eps: dict) -> str:
         if cs:
             kls = ", ".join(f"c{c}={cs[c]['kl']:.4f}" for c in sorted(cs, key=int))
             stabs = ", ".join(f"c{c}={cs[c]['stab']:.4f}" for c in sorted(cs, key=int))
-            parts.append(f"{name}: KL по циклам — {kls}; стабильность argmax — {stabs}.")
+            parts.append(f"{name}: KL by cycle - {kls}; argmax stability - {stabs}.")
     parts.append(
-        f"Пороги convergence-правила (eps_kl={cfg_eps['eps_kl']}, "
-        f"argmax_frac={cfg_eps['argmax_frac']}) выбраны так, чтобы остановка наступала "
-        f"обычно на 2–3-м цикле: KL к этому моменту падает ниже порога, тогда как на 1-м цикле "
-        f"он заметно больше. Стабильность argmax растёт быстро и почти насыщается — поэтому "
-        f"используется режим «or» с достаточно строгим порогом, чтобы KL оставался ведущим критерием."
+        f"The convergence thresholds (eps_kl={cfg_eps['eps_kl']}, "
+        f"argmax_frac={cfg_eps['argmax_frac']}) were chosen so that stopping usually happens "
+        f"at cycle 2-3: by then KL has fallen below the threshold while at cycle 1 it is "
+        f"clearly larger. Argmax stability grows quickly and almost saturates - that is why "
+        f"the 'or' mode with a fairly strict fraction is used, keeping KL as the leading "
+        f"criterion."
     )
     return " ".join(parts)
 
@@ -904,84 +908,87 @@ def _recommendation_text(S: dict) -> str:
     midc = S.get("middle_block_convergence", {})
     mlpc = S.get("mlp_only_convergence", {})
     parts = []
-    parts.append("Исходя из табл. 1–2 и рис. 1–9, для локальной CPU-модели:")
+    parts.append("Based on Tables 1-2 and Figs. 1-9, for a local CPU model:")
     parts.append(
-        "<b>1. Тип цикла — middle_block</b> (prelude 1 → core 2 × N → coda 1). "
-        f"Это единственный тип, который при фиксированном бюджете шагов улучшает качество "
-        f"с ростом N (val ppl {S.get('middle_block_n1', {}).get('val_ppl', 0):.3f} → "
-        f"{S.get('middle_block_n2', {}).get('val_ppl', 0):.3f} → {mid4.get('val_ppl', 0):.3f} "
-        f"при N=1/2/4) и даёт лучший абсолютный результат среди fixed-конфигов "
-        f"({mid4.get('val_ppl', 0):.3f} за {mid4.get('train_time_s', 0):.0f} с). "
-        f"При N=4 его train ppl ({mid4.get('train_ppl_final', 0):.3f}) почти не выше base "
-        f"({base.get('train_ppl_final', 0):.3f}) — структура «неповторяемый прелюд/кода + "
-        f"повторяемый core» оптимизируется заметно легче, чем полное повторение стека "
-        f"(у full_stack N=4 train ppl {full4.get('train_ppl_final', 0):.3f}). "
-        "Повторяющиеся веса делят параметры: все fixed-конфиги имеют одинаковые 204K параметров."
+        "<b>1. Loop type - middle_block</b> (prelude 1 then core 2 x N then coda 1). "
+        f"It is the only type that improves in quality as N grows at a fixed step budget "
+        f"(val ppl {S.get('middle_block_n1', {}).get('val_ppl', 0):.3f} -> "
+        f"{S.get('middle_block_n2', {}).get('val_ppl', 0):.3f} -> {mid4.get('val_ppl', 0):.3f} "
+        f"at N=1/2/4) and it gives the best absolute result among the fixed configs "
+        f"({mid4.get('val_ppl', 0):.3f} in {mid4.get('train_time_s', 0):.0f} s). "
+        f"At N=4 its train ppl ({mid4.get('train_ppl_final', 0):.3f}) is barely above base "
+        f"({base.get('train_ppl_final', 0):.3f}) - the structure 'non-repeated prelude/coda + "
+        f"repeated core' optimizes noticeably easier than repeating the whole stack "
+        f"(full_stack N=4 has train ppl {full4.get('train_ppl_final', 0):.3f}). "
+        "Repeated weights share the parameters: every fixed config has the same 204K params."
     )
     parts.append(
-        "<b>2. Глубина.</b> "
-        f"N=2 — «безопасная» ступень для большинства типов (mlp_only {mlp2.get('val_ppl', 0):.3f} "
-        f"при {mlp2.get('train_time_s', 0):.0f} с — лучшее соотношение качество/время среди "
-        "дешёвых конфигов; full_stack 5.288). "
-        "N=4 полезно ТОЛЬКО у middle_block; у full_stack и mlp_only оно ухудшает качество "
-        f"(5.459 и 5.435 соответственно), а per_layer хуже base при любом N>1 — "
-        "эти комбинации в дизайн не брать. full_stack N=4 — худший во всём эксперименте "
-        f"компромисс: и качество худшее, и обучение в "
-        f"{full4.get('train_time_s', 0) / max(base.get('train_time_s', 1), 1):.1f}× дороже base."
+        "<b>2. Depth.</b> "
+        f"N=2 is the 'safe' step for most types (mlp_only {mlp2.get('val_ppl', 0):.3f} in "
+        f"{mlp2.get('train_time_s', 0):.0f} s - the best quality/time ratio among the cheap "
+        "configs; full_stack 5.288). "
+        "N=4 helps ONLY for middle_block; for full_stack and mlp_only it hurts quality "
+        "(5.459 and 5.435 respectively) and per_layer is worse than base at any N>1 - "
+        "do not put these combinations into the design. full_stack N=4 is the worst trade-off "
+        "in the whole experiment: worst quality and "
+        f"{full4.get('train_time_s', 0) / max(base.get('train_time_s', 1), 1):.1f}x the "
+        "training time of base."
     )
     parts.append(
-        "<b>3. Остановка — criterion (convergence, KL &lt; eps).</b> "
-        f"Лучший результат всего эксперимента: middle_block_convergence — val ppl "
-        f"{midc.get('val_ppl', 0):.3f} при {midc.get('inf_avg_cycles', 0):.2f} циклах, "
-        f"{midc.get('inf_ms_per_token', 0):.1f} мс/токен (−{100 * (1 - midc.get('inf_ms_per_token', 0) / max(mid4.get('inf_ms_per_token', 1), 1e-9)):.0f}% "
-        f"к fixed N=4) и {midc.get('train_time_s', 0):.0f} с обучения "
-        f"(−{100 * (1 - midc.get('train_time_s', 0) / max(mid4.get('train_time_s', 1), 1e-9)):.0f}%): "
-        "остановка раньше уменьшает и число проходов на шаг. "
-        f"Для mlp_only то же правило тоже бьёт свой fixed N=4 "
+        "<b>3. Stopping - criterion (convergence, KL &lt; eps).</b> "
+        f"The best result of the whole experiment: middle_block_convergence - val ppl "
+        f"{midc.get('val_ppl', 0):.3f} at {midc.get('inf_avg_cycles', 0):.2f} cycles, "
+        f"{midc.get('inf_ms_per_token', 0):.1f} ms/token "
+        f"(-{100 * (1 - midc.get('inf_ms_per_token', 0) / max(mid4.get('inf_ms_per_token', 1), 1e-9)):.0f}% "
+        f"vs fixed N=4) and {midc.get('train_time_s', 0):.0f} s of training "
+        f"(-{100 * (1 - midc.get('train_time_s', 0) / max(mid4.get('train_time_s', 1), 1e-9)):.0f}%): "
+        "stopping earlier also reduces the passes per step. "
+        f"For mlp_only the same rule also beats its fixed N=4 "
         f"({mlpc.get('val_ppl', 0):.3f} < {S.get('mlp_only_n4', {}).get('val_ppl', 0):.3f}). "
-        "Порог eps калибруется один раз по диагностике KL на fixed N=4 (рис. 9: eps 0.15–0.2 "
-        "даёт остановку на 2–3-м цикле), стоппер не обучается и не имеет λ."
+        "The eps threshold is calibrated once from KL diagnostics on fixed N=4 (Fig. 9: "
+        "eps 0.15-0.2 gives stopping at cycle 2-3); the stopper is not trained and has no "
+        "lambda."
     )
     parts.append(
-        "<b>4. Learned-правила (gate, conv_*) — не рекомендуются в таком виде.</b> "
-        "При общем λ=0.003 три из шести запусков выродились в стоп на первом цикле "
-        "(val ppl 5.81–5.92 против 5.32 у base), остальные остановились ниже оптимальной "
-        "глубины (gate: 2.65–3.09 циклов, ppl 5.43–5.46 — для middle_block хуже и fixed N=2, "
-        "и fixed N=4). Обучаемое сжатие траектории не дало преимущества над ручными "
-        "признаками. Эти схемы требуют отдельного подбора λ под каждое правило (или "
-        "супервизии от oracle) — при том, что criterion решает задачу дешевле."
+        "<b>4. Learned rules (gate, conv_*) - not recommended as-is.</b> "
+        "With the shared lambda=0.003, three of six runs collapsed to a stop at the first "
+        "cycle (val ppl 5.81-5.92 vs 5.32 for base); the others stopped below the optimal "
+        "depth (gate: 2.65-3.09 cycles, ppl 5.43-5.46 - for middle_block worse than both "
+        "fixed N=2 and fixed N=4). Learned trajectory compression gave no advantage over "
+        "manual features. These schemes need a separate lambda per rule (or oracle "
+        "supervision) - while the criterion solves the task more cheaply."
     )
     parts.append(
-        "<b>5. Память и параметры.</b> Параметры всех конфигов практически одинаковы "
-        "(204K + ≤2.5K у стопперов) — повторы разделяют веса. Пиковая RSS растёт с числом "
-        "проходов (797 → 943 МБ от base к full_stack N=4), но ~600–700 МБ из этого — "
-        "базовая нагрузка torch; для модели такого размера память не лимитирует, "
-        "лимитирует время шага."
+        "<b>5. Memory and parameters.</b> Parameters are practically identical across configs "
+        "(204K + up to 2.5K for stoppers) - repeats share the weights. Peak RSS grows with "
+        "the number of passes (797 -> 943 MB from base to full_stack N=4), but ~600-700 MB of "
+        "that is the torch baseline; for a model of this size memory is not the constraint, "
+        "step time is."
     )
     parts.append(
-        "<b>6. Оговорка по масштабу.</b> Эксперимент на dim=64/ctx=64, где цена цикла "
-        "(~0.5–1.0 мс/токен) сопоставима с оверхедом наблюдения состояния — поэтому чистая "
-        "экономия времени инференса видна не везде (напр., mlp_only/conv_traj: 2 цикла, но "
-        "5.3 мс/токен против 3.68 у fixed N=4). На реальном размере локальной модели "
-        "(dim 256+, ctx 1–2K) цена цикла растёт квадратично/линейно, а оверхед стоппера — "
-        "почти нет, так что выгода convergence-остановки будет только усиливаться; "
-        "матрицу стоит перепроверить на целевом размере."
+        "<b>6. Scale caveat.</b> The experiment runs at dim=64/ctx=64, where the price of a "
+        "cycle (~0.5-1.0 ms/token) is comparable to the observation overhead - so pure "
+        "inference-time savings are not visible everywhere (e.g. mlp_only/conv_traj: 2 cycles, "
+        "yet 5.3 ms/token vs 3.68 for fixed N=4). At a real local-model size (dim 256+, "
+        "ctx 1-2K) the cycle price grows while the stopper overhead barely does, so the "
+        "benefit of convergence stopping will only strengthen; the matrix should be "
+        "re-checked at the target size."
     )
     parts.append(
-        "<b>Итоговая рекомендация.</b> Базовый дизайн локальной CPU-модели: "
-        "<b>middle_block (1+2×N+1), N=4, stopping = convergence (KL &lt; eps)</b> — "
-        "лучшее качество при наименьшем времени обучения/инференса среди успешных конфигов. "
-        "Если нужен максимально простой вариант без остановки — <b>mlp_only N=2</b> "
-        "(почти бесплатный выигрыш у base) или <b>middle_block N=4</b> fixed. "
-        "Первым делом при масштабировании — перекалибровать eps на диагностике целевого "
-        "размера; learned-стопперы подключать только после отдельной калибровки λ."
+        "<b>Final recommendation.</b> The base design for a local CPU model: "
+        "<b>middle_block (1+2xN+1), N=4, stopping = convergence (KL &lt; eps)</b> - "
+        "the best quality at the lowest training/inference time among the successful configs. "
+        "If a simpler variant without stopping is preferred - <b>mlp_only N=2</b> "
+        "(an almost free win over base) or fixed <b>middle_block N=4</b>. "
+        "When scaling up, recalibrate eps from diagnostics at the target size first; "
+        "connect learned stoppers only after a separate lambda calibration."
     )
     return " ".join(parts)
 
 
 def _pilots_text(P: dict) -> str:
     if not P:
-        return "Пилоты: см. logs_pilots/."
+        return "Pilots: see logs_pilots/."
     import yaml as _yaml
 
     parts = []
@@ -996,20 +1003,20 @@ def _pilots_text(P: dict) -> str:
             steps = c.get("train", {}).get("steps")
             bits = []
             if lam is not None:
-                bits.append(f"λ={lam}")
+                bits.append(f"lambda={lam}")
             if steps is not None:
-                bits.append(f"{steps} шагов")
+                bits.append(f"{steps} steps")
             if bits:
                 extra = f" ({', '.join(bits)})"
         parts.append(
-            f"{name}{extra}: val ppl {s['val_ppl']:.2f}, {s.get('inf_avg_cycles', 0):.2f} цикла, "
-            f"{s.get('step_ms', 0):.0f} мс/шаг."
+            f"{name}{extra}: val ppl {s['val_ppl']:.2f}, {s.get('inf_avg_cycles', 0):.2f} cycles, "
+            f"{s.get('step_ms', 0):.0f} ms/step."
         )
-    txt = " ".join(parts) if parts else "—"
+    txt = " ".join(parts) if parts else "-"
     return (
-        txt + " Калибровка λ для learned-стопперов: λ=0.01 → остановка уже на 1-м цикле, "
-        "λ=0.001 → остановки нет вовсе, λ=0.003 → равновесие ~2.75 цикла (выбрано для всех "
-        "адаптивных запусков). Смоук-тесты всех 6 адаптивных вариантов (60 шагов) — в "
+        txt + " Lambda calibration for learned stoppers: lambda=0.01 stops at cycle 1 "
+        "already, lambda=0.001 never stops, lambda=0.003 settles at ~2.75 cycles (chosen "
+        "for all adaptive runs). Smoke tests of all 6 adaptive variants (60 steps) are in "
         "logs_smoke/."
     )
 
@@ -1017,9 +1024,9 @@ def _pilots_text(P: dict) -> str:
 def _failures_text(S: dict) -> str:
     bad = [n for n, s in S.items() if s.get("status") != "ok"]
     if not bad:
-        return ("Все запуски завершились со статусом ok; несошедшихся или упавших конфигов нет "
-                "(полная таблица — logs/results.csv).")
-    return "Не завершились: " + ", ".join(bad) + ". Подробности — в logs/<name>/summary.jsonl."
+        return ("All runs finished with status ok; no crashed or diverged configs "
+                "(full table - logs/results.csv).")
+    return "Not finished: " + ", ".join(bad) + ". Details - logs/<name>/summary.jsonl."
 
 
 # --------------------------------------------------------------------------- #
@@ -1085,16 +1092,16 @@ def main():
 
 def _markdown_report(S, T, cfg_eps) -> str:
     main = T["main"]
-    lines = ["# Looped transformers на CPU — результаты эксперимента", ""]
-    lines.append("## Таблица 1. Все конфиги")
+    lines = ["# Looped transformers on CPU - experiment results", ""]
+    lines.append("## Table 1. All configs")
     lines.append("")
     lines.append(main.to_markdown(index=False))
     lines.append("")
-    lines.append("## Таблица 2. Адаптивные")
+    lines.append("## Table 2. Adaptive configs")
     lines.append("")
     lines.append(T["adaptive"].to_markdown(index=False))
     lines.append("")
-    lines.append("## Текстовые выводы (черновик, полный текст — report.pdf)")
+    lines.append("## Written findings (full text - report.pdf)")
     lines.append("")
     lines.append(_fixed_quality_text(S))
     lines.append("")
