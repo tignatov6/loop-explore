@@ -368,6 +368,17 @@ def build_stopper(cfg: dict, dim: int, n_cycles_fixed: int = 1) -> Stopper:
     min_cycles = int(cfg.get("min_cycles", 1))
     if st == "fixed":
         return FixedStopper(n_cycles=int(cfg.get("N", n_cycles_fixed)))
+    if st == "oracle_gate":
+        # supervised halting head trained offline from an any-time trunk
+        from .oracle import OracleGateStopper, load_head
+
+        head, _stats = load_head(cfg["path"])
+        return OracleGateStopper(
+            head=head,
+            nmax=nmax,
+            min_cycles=min_cycles,
+            threshold=float(cfg.get("threshold", 0.5)),
+        )
     if st == "convergence":
         return ConvergenceStopper(
             nmax=nmax,

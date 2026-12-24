@@ -402,6 +402,7 @@ class LoopTransformer(nn.Module):
                         info["cycle_log"].append(stopper.last_diagnostics())
                 info["cycles"] = _cycles_from_path(stopper.hard_path, stopper.Nmax)
 
+        info["final_state"] = x          # for offline halting-label collection
         logits = self.final_logits(x)
         loss = None
         if targets is not None:

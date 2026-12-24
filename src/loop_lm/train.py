@@ -374,6 +374,9 @@ def run_training(cfg: dict, out_dir: str | Path, log_every: int = 50) -> dict:
     controlled = stopper is not None and stopper.controls
     learned = controlled and stopper.learned
     obs_positions = int(cfg.get("stopper", {}).get("obs_positions", 0) or 0) or None
+    # stoppers trained by supervision (oracle_gate) only ever run per-token, so the
+    # training loop must use the same rule as deployment
+    train_mode = "branch_token" if cfg.get("stopper", {}).get("per_token_train") else "branch"
 
     ckpt_every = int(tr.get("ckpt_every", 0) or 0)
     resume_from = tr.get("resume_from")
@@ -422,7 +425,8 @@ def run_training(cfg: dict, out_dir: str | Path, log_every: int = 50) -> dict:
         elif controlled:
             # convergence: its criterion gives variable-length trajectories
             logits, loss, info = model(
-                xb, yb, stopper=stopper, adaptive_mode="branch", obs_positions=obs_positions
+                xb, yb, stopper=stopper, adaptive_mode=train_mode,
+                obs_positions=obs_positions,
             )
         else:
             logits, loss, info = model(xb, yb)
