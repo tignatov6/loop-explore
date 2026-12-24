@@ -1,0 +1,17 @@
+extends: ../configs/base.yaml
+experiment:
+  name: smoke_middle_block_conv_traj
+train:
+  steps: 60
+  stop_warmup_steps: 20
+loop:
+  type: middle_block
+  N: 4
+stopper:
+  type: conv_trajectory
+  Nmax: 4
+  min_cycles: 1
+  penalty_lambda: 0.01
+  compress_dim: 12
+  conv_channels: 16
+  conv_kernel: 3

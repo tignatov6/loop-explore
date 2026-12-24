@@ -1,0 +1,16 @@
+extends: ../base.yaml
+experiment:
+  name: mlp_only_conv_traj
+loop:
+  type: mlp_only
+  N: 4
+stopper:
+  type: conv_trajectory
+  Nmax: 4
+  min_cycles: 1
+  penalty_lambda: 0.003
+  compress_dim: 12
+  conv_channels: 16
+  conv_kernel: 3
+train:
+  stop_warmup_steps: 600

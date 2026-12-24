@@ -1,0 +1,6 @@
+extends: ../base.yaml
+experiment:
+  name: base
+loop:
+  type: base
+  N: 1

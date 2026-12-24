@@ -1,0 +1,6 @@
+extends: ../base.yaml
+experiment:
+  name: middle_block_n2
+loop:
+  type: middle_block
+  N: 2

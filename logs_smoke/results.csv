@@ -1,0 +1,9 @@
+name,status,loop,N,Nmax,stopper,params_model,params_stopper,train_ppl,val_ppl,train_time_s,step_ms,inf_ms_per_token,inf_avg_cycles,val_avg_cycles,peak_rss_mb,error
+smoke_middle_block_conv_manual,ok,middle_block,4,4,conv_manual,204224,1289,32.8023,17.9430,8.0,133.36,8.60,4.000,4.000,898,
+smoke_middle_block_conv_traj,ok,middle_block,4,4,conv_trajectory,204224,2457,32.8023,17.9430,8.0,132.79,7.96,4.000,4.000,886,
+smoke_middle_block_convergence,ok,middle_block,4,4,convergence,204224,0,32.5995,18.0857,5.7,94.01,5.70,2.990,2.998,842,
+smoke_middle_block_gate,ok,middle_block,4,4,learned_gate,204224,2241,32.8041,17.9681,7.7,127.60,8.75,4.000,4.000,875,
+smoke_mlp_only_conv_manual,ok,mlp_only,4,4,conv_manual,204224,1289,32.9040,18.0154,7.3,121.06,9.33,4.000,4.000,897,
+smoke_mlp_only_conv_traj,ok,mlp_only,4,4,conv_trajectory,204224,2457,32.9040,18.0155,7.0,116.35,5.88,4.000,4.000,892,
+smoke_mlp_only_convergence,ok,mlp_only,4,4,convergence,204224,0,32.6396,18.0461,5.9,97.68,5.04,3.250,3.016,842,
+smoke_mlp_only_gate,ok,mlp_only,4,4,learned_gate,204224,2241,32.9046,18.0123,7.4,123.40,6.84,4.000,4.000,875,
