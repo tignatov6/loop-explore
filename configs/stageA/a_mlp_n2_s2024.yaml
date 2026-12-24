@@ -1,0 +1,8 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_mlp_n2_s2024
+  family: anchor
+  seed: 2024
+loop:
+  type: mlp_only
+  N: 2

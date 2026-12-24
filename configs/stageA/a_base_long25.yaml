@@ -1,0 +1,7 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_base_long25
+  family: control
+  seed: 42
+train:
+  steps: 15000

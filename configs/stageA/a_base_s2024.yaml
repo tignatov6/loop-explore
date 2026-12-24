@@ -1,0 +1,5 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_base_s2024
+  family: anchor
+  seed: 2024

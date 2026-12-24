@@ -1,0 +1,7 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_base_long17_s42
+  family: anchor
+  seed: 42
+train:
+  steps: 10200

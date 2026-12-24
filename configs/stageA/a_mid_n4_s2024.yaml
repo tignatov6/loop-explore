@@ -1,0 +1,8 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_mid_n4_s2024
+  family: anchor
+  seed: 2024
+loop:
+  type: middle_block
+  N: 4

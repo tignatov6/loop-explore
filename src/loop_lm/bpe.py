@@ -88,6 +88,10 @@ class BinDataset:
         self.block_size = block_size
         self.seed = seed
         self.stride = stride
+        # Deterministic per-instance stream: every config with order_seed=1234
+        # sees exactly the same sequence of batches, so architectural deltas are
+        # not contaminated by data-order noise. Vary `seed` to disagree.
+        self._rng = np.random.default_rng(seed)
         if self.tokens.size < block_size + 2:
             raise ValueError(f"{self.path}: only {self.tokens.size} tokens")
 
@@ -95,9 +99,8 @@ class BinDataset:
         return int(self.tokens.size)
 
     def sample(self, batch_size: int) -> tuple[torch.Tensor, torch.Tensor]:
-        rng = np.random.default_rng(self.seed + np.random.randint(0, 1 << 30))
         hi = self.tokens.size - self.block_size - 1
-        starts = rng.integers(0, hi, size=batch_size)
+        starts = self._rng.integers(0, hi, size=batch_size)
         x = np.stack([self.tokens[s: s + self.block_size] for s in starts]).astype(np.int64)
         y = np.stack([self.tokens[s + 1: s + 1 + self.block_size] for s in starts]).astype(np.int64)
         return torch.from_numpy(x), torch.from_numpy(y)

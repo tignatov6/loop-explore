@@ -1,0 +1,10 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_full_long
+  family: control
+  seed: 42
+train:
+  steps: 18000
+loop:
+  type: full_stack
+  N: 2

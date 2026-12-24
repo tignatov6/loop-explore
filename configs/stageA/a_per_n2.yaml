@@ -1,0 +1,8 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_per_n2
+  family: loop
+  seed: 42
+loop:
+  type: per_layer
+  N: 2

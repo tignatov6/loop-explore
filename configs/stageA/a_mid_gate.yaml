@@ -1,0 +1,14 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_mid_gate
+  family: adaptive
+  seed: 42
+loop:
+  type: middle_block
+  N: 4
+stopper:
+  type: learned_gate
+  Nmax: 4
+  min_cycles: 2
+  penalty_lambda: 0.003
+  obs_positions: 64

@@ -1,0 +1,8 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: a_mid_n2
+  family: loop
+  seed: 42
+loop:
+  type: middle_block
+  N: 2
