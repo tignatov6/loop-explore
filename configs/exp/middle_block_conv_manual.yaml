@@ -1,0 +1,15 @@
+extends: ../base.yaml
+experiment:
+  name: middle_block_conv_manual
+loop:
+  type: middle_block
+  N: 4
+stopper:
+  type: conv_manual
+  Nmax: 4
+  min_cycles: 1
+  penalty_lambda: 0.003
+  conv_channels: 16
+  conv_kernel: 3
+train:
+  stop_warmup_steps: 600

@@ -1,0 +1,13 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: smoke_a_mid_n4
+  family: smoke
+loop:
+  type: middle_block
+  N: 4
+train:
+  steps: 100
+  warmup_steps: 20
+  ckpt_every: 50
+eval:
+  gen_tokens: 32

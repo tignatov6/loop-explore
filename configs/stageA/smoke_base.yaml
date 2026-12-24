@@ -1,0 +1,10 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: smoke_a_base
+  family: smoke
+train:
+  steps: 100
+  warmup_steps: 20
+  ckpt_every: 50
+eval:
+  gen_tokens: 32

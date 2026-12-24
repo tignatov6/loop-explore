@@ -1,0 +1,6 @@
+extends: ../base.yaml
+experiment:
+  name: per_layer_n4
+loop:
+  type: per_layer
+  N: 4

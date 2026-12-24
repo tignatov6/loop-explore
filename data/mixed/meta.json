@@ -1,0 +1,19 @@
+{
+  "tokenizer": "bpe4k.json",
+  "vocab_size": 4096,
+  "domains": [
+    "prose",
+    "wiki",
+    "code",
+    "struct"
+  ],
+  "train_tokens": 11072119,
+  "val_tokens": {
+    "prose": 164000,
+    "wiki": 157368,
+    "code": 247245,
+    "struct": 36878
+  },
+  "val_all_tokens": 605491,
+  "train_bytes": 34812620
+}

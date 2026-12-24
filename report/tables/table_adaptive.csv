@@ -1,0 +1,9 @@
+config,status,loop,N,stopper,params,params_stopper,train_ppl,val_ppl,train_s,step_ms,inf_ms_tok,inf_cycles,val_cycles,peak_MB
+middle_block_conv_manual,ok,middle_block,4,conv_manual,205513,1289,4.239,5.817,465.1,189.0,3.26,1.0,1.0,908
+middle_block_conv_traj,ok,middle_block,4,conv_trajectory,206681,2457,4.251,5.917,433.4,153.7,3.55,1.0,1.0,891
+middle_block_convergence,ok,middle_block,4,convergence,204224,0,4.204,5.204,268.2,90.9,4.06,2.12,2.22,843
+middle_block_gate,ok,middle_block,4,learned_gate,206465,2241,4.256,5.46,431.7,138.7,4.47,2.65,2.11,883
+mlp_only_conv_manual,ok,mlp_only,4,conv_manual,205513,1289,4.246,5.807,413.0,135.1,3.69,1.0,1.0,909
+mlp_only_conv_traj,ok,mlp_only,4,conv_trajectory,206681,2457,4.256,5.349,374.1,153.7,5.34,2.0,2.0,897
+mlp_only_convergence,ok,mlp_only,4,convergence,204224,0,4.265,5.381,247.6,87.4,3.53,2.01,2.44,854
+mlp_only_gate,ok,mlp_only,4,learned_gate,206465,2241,4.292,5.427,374.6,139.5,4.65,3.09,3.93,882

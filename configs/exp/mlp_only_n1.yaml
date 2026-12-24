@@ -1,0 +1,6 @@
+extends: ../base.yaml
+experiment:
+  name: mlp_only_n1
+loop:
+  type: mlp_only
+  N: 1

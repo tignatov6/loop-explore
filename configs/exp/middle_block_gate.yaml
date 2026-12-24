@@ -1,0 +1,13 @@
+extends: ../base.yaml
+experiment:
+  name: middle_block_gate
+loop:
+  type: middle_block
+  N: 4                      # reference cap; the stopper decides the real number of cycles
+stopper:
+  type: learned_gate
+  Nmax: 4
+  min_cycles: 1
+  penalty_lambda: 0.003
+train:
+  stop_warmup_steps: 600

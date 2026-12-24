@@ -1,0 +1,13 @@
+extends: ../stage_a_base.yaml
+experiment:
+  name: smoke_a_mlp_n2
+  family: smoke
+loop:
+  type: mlp_only
+  N: 2
+train:
+  steps: 100
+  warmup_steps: 20
+  ckpt_every: 50
+eval:
+  gen_tokens: 32
