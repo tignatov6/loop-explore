@@ -1,0 +1,13 @@
+configs/exp/base.yaml
+configs/exp/full_stack_n1.yaml
+configs/exp/middle_block_n1.yaml
+configs/exp/per_layer_n1.yaml
+configs/exp/mlp_only_n1.yaml
+configs/exp/full_stack_n2.yaml
+configs/exp/middle_block_n2.yaml
+configs/exp/per_layer_n2.yaml
+configs/exp/mlp_only_n2.yaml
+configs/exp/full_stack_n4.yaml
+configs/exp/middle_block_n4.yaml
+configs/exp/per_layer_n4.yaml
+configs/exp/mlp_only_n4.yaml

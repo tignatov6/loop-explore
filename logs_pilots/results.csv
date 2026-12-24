@@ -1,0 +1,7 @@
+name,status,loop,N,Nmax,stopper,params_model,params_stopper,train_ppl,val_ppl,train_time_s,step_ms,inf_ms_per_token,inf_avg_cycles,val_avg_cycles,peak_rss_mb,error
+pilot_speed,failed,base,1,,fixed,,,,,,,,,,,The size of tensor a (16) must match the size of tensor b (32) at non-singleton dimension 3
+pilot_speed,failed,base,1,,fixed,,,,,,,,,,,'numpy.ndarray' object has no attribute 'append'
+pilot_speed,ok,base,1,,fixed,204224,0,8.2055,8.0139,20.0,65.22,2.10,1.000,1.000,794,
+pilot_gate,ok,mlp_only,4,4,learned_gate,204224,2241,5.6242,6.3871,114.1,118.49,2.40,1.000,1.000,876,
+pilot_gate_0.003,ok,mlp_only,4,4,learned_gate,204224,2241,5.7682,6.5435,112.1,120.35,3.60,2.750,3.002,885,
+pilot_gate_0.001,ok,mlp_only,4,4,learned_gate,204224,2241,5.7793,6.5542,111.3,136.11,4.52,3.990,3.821,878,

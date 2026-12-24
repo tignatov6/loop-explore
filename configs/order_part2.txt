@@ -1,0 +1,8 @@
+configs/exp/mlp_only_gate.yaml
+configs/exp/mlp_only_conv_traj.yaml
+configs/exp/mlp_only_conv_manual.yaml
+configs/exp/mlp_only_convergence.yaml
+configs/exp/middle_block_gate.yaml
+configs/exp/middle_block_conv_traj.yaml
+configs/exp/middle_block_conv_manual.yaml
+configs/exp/middle_block_convergence.yaml

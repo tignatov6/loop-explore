@@ -1,0 +1,7 @@
+torch==2.16.0        # CPU-использование; ставится обычного pip install torch
+numpy>=1.26
+pyyaml>=6.0
+matplotlib>=3.8
+pandas>=2.1
+reportlab>=4.0
+tabulate>=0.9

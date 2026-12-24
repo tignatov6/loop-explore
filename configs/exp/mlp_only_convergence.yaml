@@ -1,0 +1,13 @@
+extends: ../base.yaml
+experiment:
+  name: mlp_only_convergence
+loop:
+  type: mlp_only
+  N: 4
+stopper:
+  type: convergence
+  Nmax: 4
+  min_cycles: 1
+  mode: or
+  eps_kl: 0.2
+  argmax_frac: 0.85

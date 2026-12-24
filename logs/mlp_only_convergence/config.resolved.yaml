@@ -1,0 +1,47 @@
+experiment:
+  seed: 42
+  torch_threads: 2
+  name: mlp_only_convergence
+data:
+  path: data/tinyshakespeare.txt
+  vocab_path: data/char_vocab.json
+  val_frac: 0.05
+  block_size: 64
+model:
+  dim: 64
+  n_layers: 4
+  n_heads: 4
+  mlp_ratio: 4
+  tie_embeddings: true
+train:
+  steps: 3000
+  batch_size: 32
+  lr: 0.003
+  warmup_steps: 150
+  min_lr_frac: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  stop_warmup_steps: 600
+eval:
+  val_batch_size: 32
+  gen_tokens: 96
+  gen_warmup: 16
+  prompt: 'ROMEO:'
+loop:
+  type: mlp_only
+  N: 4
+  prelude_layers: 1
+  core_layers: 2
+  coda_layers: 1
+stopper:
+  type: convergence
+  Nmax: 4
+  min_cycles: 1
+  penalty_lambda: 0.003
+  mode: or
+  eps_kl: 0.2
+  argmax_frac: 0.85
+  gate_hidden: 32
+  compress_dim: 12
+  conv_channels: 16
+  conv_kernel: 3

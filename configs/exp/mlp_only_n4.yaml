@@ -1,0 +1,8 @@
+extends: ../base.yaml
+experiment:
+  name: mlp_only_n4
+loop:
+  type: mlp_only
+  N: 4
+eval:
+  collect_cycle_diagnostics: true

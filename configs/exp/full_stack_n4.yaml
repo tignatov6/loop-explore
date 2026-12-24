@@ -1,0 +1,6 @@
+extends: ../base.yaml
+experiment:
+  name: full_stack_n4
+loop:
+  type: full_stack
+  N: 4

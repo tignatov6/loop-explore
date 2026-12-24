@@ -1,0 +1,5 @@
+extends: ../configs/base.yaml
+experiment:
+  name: pilot_speed
+train:
+  steps: 300
