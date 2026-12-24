@@ -108,3 +108,10 @@ off, checkpoints are written every 500 steps.
   (`src/loop_lm/oracle.py`): label = first depth where the CE gain of the next
   cycle drops below delta. It needs a trained trunk checkpoint, so it runs after
   `mid_n4` finishes, not now.
+
+## 6. Scope decision (recorded)
+
+Stage B is **not** being run now: the campaign stops at Stage A + Stage C, and the
+results go into the report. If Stage B is revived later, the agreed minimum is
+6 configs x 2 seeds (base, base_long25, mlp_n2, mid_n4, mid_conv Nmax=6,
+base_long17).
