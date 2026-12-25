@@ -116,7 +116,10 @@ const M = {payload};
 const fmt = (v, d=4) => (v===null||v===undefined||Number.isNaN(v)) ? "—" : Number(v).toFixed(d);
 const decisions = {{"accepted":["ok","accepted"],"rejected":["no","rejected"],
   "rejected_cost":["no","rejected (cost)"],"within_noise":["nn","within noise"],
+  "unstable":["nn","within noise (wide seeds)"],"invalid":["no","invalid"],
   "baseline":["cal","baseline"],"calibration":["cal","calibration"]}};
+const isoText = {{"inside":"внутри лестницы","above_ladder":"≥ верхней ступени",
+  "below_ladder":"ниже лестницы"}};
 
 // ---------- cards ----------
 const ideas = M.records.filter(r => !r.idea.startsWith("calib_"));
@@ -227,14 +230,14 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
       effCell = `<span class="note">ниже лестницы</span>`;
     }}
     return `<tr>
-      <td><b>${{r.idea}}</b><br><span class="note">${{r.flag}} ${{r.cost_flag||""}}</span></td>
+      <td><b>${{r.idea}}</b><br><span class="note">${{isoText[r.iso_status]||""}} ${{r.cost_flag||""}}${{r.usable?"":" · низкое качество"}}</span></td>
       <td class="num">${{lossCell}}</td>
       <td class="num">${{accCell}}</td>
       <td class="num">${{effCell}}</td>
       <td class="num">${{pci}}</td>
       <td class="num">${{fmt(r.loss_med)}}<br><span class="note">± ${{fmt(r.loss_std_seed)}}</span></td>
       <td class="num">${{r.P_core}}</td>
-      <td><span class="tag ${{d[0]}}">${{d[1]}}</span></td>
+      <td><span class="tag ${{d[0]}}">${{d[1]}}</span>${{(r.eff_pct >= 150) ? '<br><span class="tag ok">цель</span>' : ""}}</td>
       <td class="note">${{r.note||""}}</td></tr>`;
   }}).join("");
   document.getElementById("board").innerHTML = head + body;
