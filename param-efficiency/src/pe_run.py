@@ -14,7 +14,7 @@ import torch.nn.functional as F
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from pe_model import TinyCls  # noqa: E402
+from pe_model import TinyCls, build_model  # noqa: E402
 from pe_task import Batches, load, unigram_entropy  # noqa: E402
 
 # regime chosen by a sweep (see IDEAS.md): lr 3e-3 is unstable at this size
@@ -54,7 +54,7 @@ def run_once(cfg: dict, seed: int, budget: dict | None = None) -> dict:
     ema_decay = cfg.get("ema") or None
     model_cfg = {k: v for k, v in cfg.items()
                  if not k.startswith("_") and k not in ("tag", "ema", "aug_shift", "family")}
-    model = TinyCls(vocab=meta["n_bins"], seq_len=meta["seq_len"], **model_cfg)
+    model = build_model(model_cfg, vocab=meta["n_bins"], seq_len=meta["seq_len"])
     counts = model.param_counts()
     opt = torch.optim.AdamW(model.parameters(), lr=b["lr"], weight_decay=b["wd"], betas=(0.9, 0.95))
     gen = Batches(tok["train"], lab["train"], b["batch"], seed=1234 + seed)

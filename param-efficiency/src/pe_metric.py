@@ -69,12 +69,15 @@ def _median(xs: list[float]) -> float:
 # Project convention: efficiency % = (R_iso - 1) * 100, target 150% (= R 2.5).
 # --------------------------------------------------------------------------- #
 LADDERS = {
+    "cnn": ROOT / "runs" / "calibration_cnn.json",             # plain CNN + aug3 + ema
     "convbest": ROOT / "runs" / "calibration_convbest.json",   # conv9 + aug3 + ema
     "conv9": ROOT / "runs" / "calibration_conv9.json",         # conv9, plain recipe
     "plain": ROOT / "runs" / "calibration.json",               # no conv at all
 }
+ALT_ARCH = ("mlp", "deepset", "cnn", "gru", "lstm")
 LADDER_LABEL = {
-    "convbest": "conv9+aug3+ema (best recipe)",
+    "cnn": "plain CNN + aug3 + ema",
+    "convbest": "conv9+aug3+ema (transformer recipe)",
     "conv9": "conv9 (plain recipe)",
     "plain": "plain transformer",
 }
@@ -289,7 +292,12 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         rec["R_iso_plain"] = None
         rec["iso_status"] = ""
         rec["P_eq"] = None
-        lad = ladders.get("convbest")
+        cfg = rec.get("cfg", {}) or {}
+        arch = cfg.get("arch", "transformer")
+        fam = arch if arch in ALT_ARCH else "convbest"
+        rec["family"] = fam
+        rec["ladder_used"] = fam if ladders.get(fam) is not None else "convbest"
+        lad = ladders.get(rec["ladder_used"])
         if lad is None or rec.get("loss_med") is None:
             continue
         pe, status = _p_equiv(rec["loss_med"], lad)
@@ -310,9 +318,14 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         else:
             # lower bound: even the biggest rung is not enough
             rec["R_iso_lower_bound"] = float(lad["P"][-1] / rec["P_core"]) if status == "above_ladder" else None
-        for alt in ("conv9", "plain"):
+        # cross-family reference: the same idea measured against the transformer
+        # ladder (and, for transformer ideas, against the CNN ladder)
+        alts = ("cnn", "convbest", "plain") if fam != "cnn" else ("convbest", "plain")
+        for alt in alts:
             lb = ladders.get(alt)
             if lb is None:
+                continue
+            if alt == rec["ladder_used"]:
                 continue
             pe2, st2 = _p_equiv(rec["loss_med"], lb)
             if pe2 is not None:
@@ -333,6 +346,18 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
     by_iso_all = sorted([r for r in out if r.get("R_iso") and not r["idea"].startswith("calib_")],
                         key=lambda r: -r["R_iso"])
     by_iso = sorted(cand, key=lambda r: -r["R_iso"]) or by_iso_all
+    # cross-family: best loss reached by each architecture family and its price
+    family_table = {}
+    for r in out:
+        if r["idea"].startswith("calib_"):
+            continue
+        f = r.get("family", "convbest")
+        cur = family_table.get(f)
+        if cur is None or r["loss_med"] < cur["loss"]:
+            family_table[f] = {"idea": r["idea"], "loss": r["loss_med"],
+                               "acc": r["acc_med"], "P": r["P_core"],
+                               "R_vs_transformer": r.get("R_iso_convbest") if f != "convbest" else r.get("R_iso"),
+                               "R_vs_transformer_status": r.get("iso_status_convbest", "")}
     ideas = [r for r in out if not r["idea"].startswith("calib_")]
     ideas.sort(key=lambda r: (r["loss_med"]))
     by_R = sorted([r for r in ideas if r.get("R_paired") or r.get("R")],
@@ -352,6 +377,7 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                                         if r.get("R_identifiable") and r.get("R_paired")), None),
         "best_R": (by_R[0].get("R_paired") or by_R[0].get("R")) if by_R else None,
         "target_R": INFLATION_TARGET,
+        "families": family_table,
         "ladders": ladder_pts,
         "ladder_labels": LADDER_LABEL,
         "goal": {

@@ -299,3 +299,89 @@ class TinyCls(nn.Module):
         lin = 6.0 * batch * t * (pc / max(1, self.depth)) * passes
         attn = 4.0 * batch * t * t * self.d_model * passes
         return lin + attn
+
+
+# --------------------------------------------------------------------------- #
+# Non-transformer baselines on the same tokens and the same budget.
+# P_core keeps the same meaning: parameters of the sequence stack, excluding the
+# token embedding and the classification head, so numbers stay comparable with
+# TinyCls (whose P_core is the block stack only).
+# --------------------------------------------------------------------------- #
+class AltModel(nn.Module):
+    """arch='mlp' | 'deepset' | 'cnn' | 'gru' | 'lstm'.
+
+    mlp      - classic flatten-the-sequence MLP (position-aware, no weight sharing)
+    deepset  - per-token MLP + mean pool (weight sharing over positions)
+    cnn      - two Conv1d layers over tokens + mean/max pooling
+    gru/lstm - recurrent stack, last hidden state
+    """
+
+    def __init__(self, vocab: int = 32, n_classes: int = 10, seq_len: int = 40,
+                 d_model: int = 24, n_layers: int = 1, n_heads: int = 4,
+                 mlp_ratio: float = 4.0, arch: str = "gru", pool: str = "mean",
+                 cnn_k: int = 5, cnn_layers: int = 2, share_cnn: bool = False,
+                 **_unused):
+        super().__init__()
+        self.arch, self.d_model, self.n_layers = arch, d_model, n_layers
+        self.depth = n_layers
+        self.tok = nn.Embedding(vocab, d_model)
+        self.pos = nn.Embedding(seq_len, d_model)
+        self.seq_len = seq_len
+        if arch == "mlp":
+            hid = max(8, int(d_model * mlp_ratio))
+            self.core = nn.Sequential(nn.Flatten(), nn.Linear(seq_len * d_model, hid),
+                                      nn.GELU(), nn.Linear(hid, hid), nn.GELU())
+            self.head = nn.Linear(hid, n_classes)
+        elif arch == "deepset":
+            hid = max(8, int(d_model * mlp_ratio))
+            self.core = nn.Sequential(nn.Linear(d_model, hid), nn.GELU(),
+                                      nn.Linear(hid, d_model), nn.GELU())
+            self.head = nn.Linear(d_model, n_classes)
+        elif arch == "cnn":
+            k, nl = int(cnn_k), max(1, int(cnn_layers))
+            conv = nn.Conv1d(d_model, d_model, k, padding=k // 2)
+            layers = [conv] if share_cnn else [
+                nn.Conv1d(d_model, d_model, k, padding=k // 2) for _ in range(nl)]
+            body = []
+            for i in range(nl):                      # depth = passes, params = one conv
+                body += [layers[0] if share_cnn else layers[i], nn.GELU()]
+            self.core = nn.Sequential(*body)
+            self.n_passes = nl
+            self.head = nn.Linear(2 * d_model, n_classes)
+        elif arch in ("gru", "lstm"):
+            rnn = nn.GRU if arch == "gru" else nn.LSTM
+            self.core = rnn(d_model, d_model, num_layers=max(1, n_layers), batch_first=True)
+            self.head = nn.Linear(d_model, n_classes)
+        else:
+            raise ValueError(arch)
+        self.head = self.head if hasattr(self, "head") else None
+
+    def forward(self, x):
+        e = self.tok(x) + self.pos(torch.arange(x.shape[1], device=x.device))[None]
+        if self.arch in ("gru", "lstm"):
+            out, _ = self.core(e)
+            h = out[:, -1]
+        elif self.arch == "cnn":
+            h = self.core(e.transpose(1, 2))
+            h = torch.cat([h.mean(-1), h.amax(-1)], dim=-1)
+        elif self.arch == "deepset":
+            h = self.core(e).mean(1)
+        else:
+            h = self.core(e)
+        return self.head(h)
+
+    def param_counts(self) -> dict:
+        core = sum(p.numel() for p in self.core.parameters())
+        total = sum(p.numel() for p in self.parameters())
+        return {"P_core": core, "P_all": total, "P_other": total - core}
+
+    def flops_step(self, batch: int, seq_len: int) -> float:
+        return 6.0 * batch * seq_len * float(self.param_counts()["P_core"])
+
+
+def build_model(cfg: dict, vocab: int, seq_len: int):
+    """Factory: cfg['arch'] selects a non-transformer baseline, else TinyCls."""
+    arch = cfg.get("arch", "transformer")
+    if arch in ("mlp", "deepset", "cnn", "gru", "lstm"):
+        return AltModel(vocab=vocab, seq_len=seq_len, **cfg)
+    return TinyCls(vocab=vocab, seq_len=seq_len, **cfg)

@@ -75,7 +75,15 @@ svg text {{ fill:var(--txt); }}
 данный момент; подписи — моменты улучшения, в процентах к базовой линии по лоссу.</p>
 <div class="panel"><div id="chart"></div></div>
 
-<h2>Лестница и чемпион</h2>
+<h2>Семейства архитектур</h2>
+<p class="note">Эффективность относительна: идея сравнивается с лестницей <i>своей</i> архитектуры
+(сколько параметров той же рецептуры нужно для её лосса). Но выбор семейства — отдельный,
+более крупный фактор. Ниже — лучшая модель каждого семейства и её цена в параметрах; последняя
+колонка — во сколько раз трансформеру нужно больше параметров, чтобы достичь того же лосса
+(нижняя оценка, если лосс ниже всей трансформерной лестницы).</p>
+<div class="panel"><div id="fams"></div></div>
+
+<h2>Лестница и чемпионы</h2>
 <p class="note">Точки — ступени лестницы (лучшая рецептура, медианный лосс по сидам). Зелёная точка —
 чемпион по эффективности при выполненном пороге качества; штриховые линии показывают, сколько
 параметров лестнице нужно, чтобы достичь его лосса (<code>P_eq</code>).</p>
@@ -98,6 +106,10 @@ svg text {{ fill:var(--txt); }}
 лосс идеи обращается в параметры интерполяцией внутри лестницы:
 <code>R = P_eq / P_core</code>, в процентах <code>(R−1)·100</code>. Экстраполяции нет; идея,
 обогнавшая верхнюю ступень, получает нижнюю оценку <code>≥</code>.</p>
+<p><b>Семейство</b> — каждая идея меряется по лестнице своей архитектуры: сравнивать CNN
+с трансформерной лестницей значит мерить не эффективность, а превосходство семейства. Для
+межсемейственного сравнения в таблице семейств приведён отдельный столбец «против трансформерной
+лестницы» (нижняя оценка, если лосс ниже всей лестницы).</p>
 <p><b>Порог качества</b> — отношение параметров само по себе вознаграждает вырожденные модели
 (лестница крутая на малых ширинах), поэтому кандидатом считается только модель с
 <code>loss ≤ 0.75 × базовая</code>; остальные остаются в таблице с пометкой.</p>
@@ -132,12 +144,17 @@ const savedPct = (R) => (R === null || R === undefined || Number.isNaN(R)) ? "�
       : (1 - 1 / R) * 100;
 const cardPct = (v) => v === "—" ? "—" : (v >= 0 ? "+" : "") + v.toFixed(0) + "%";
 const G = M.goal || {{}};
+const F = M.families || {{}};
 const cards = [
   ["эффективность параметров", G.best_R_iso ? "+" + ((G.best_R_iso-1)*100).toFixed(0) + "%" : "—",
    (G.best_idea || "") + " · " + (G.best_P || "—") + " парам. · R=" + fmt(G.best_R_iso,2)],
   ["цель", "+150%", G.reached ? "достигнута (R=2.5 ⟶ " + fmt(G.best_R_iso,2) + ")" : "пока не достигнута"],
   ["эта модель", fmt(G.best_loss_idea_of_that_model, 3) + " лосс",
    "accuracy " + (G.best_acc ? (G.best_acc*100).toFixed(1) + "%" : "—") + " · " + (G.best_P||"—") + " парам."],
+  ["лучшее качество", F.cnn ? fmt(F.cnn.loss, 3) + " лосс" : "—",
+   F.cnn ? F.cnn.idea + " · " + (F.cnn.acc*100).toFixed(1) + "% · " + F.cnn.P + " парам." : ""],
+  ["CNN против трансформера", F.cnn && F.cnn.R_vs_transformer ? "≥ +" + ((F.cnn.R_vs_transformer-1)*100).toFixed(0) + "%" : "—",
+   "столько же параметров нужно трансформеру"],
   ["лучший эффект", M.best_loss_pct ? "−" + Math.abs(M.best_loss_pct).toFixed(0) + "% лосса" : "—",
    M.best_loss_idea || ""],
   ["экспериментов", ideas.length, "идей в журнале"],
@@ -230,7 +247,7 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
       effCell = `<span class="note">ниже лестницы</span>`;
     }}
     return `<tr>
-      <td><b>${{r.idea}}</b><br><span class="note">${{isoText[r.iso_status]||""}} ${{r.cost_flag||""}}${{r.usable?"":" · низкое качество"}}</span></td>
+      <td><b>${{r.idea}}</b><br><span class="note">${{r.ladder_used && r.ladder_used!=="convbest" ? "лестница: "+r.ladder_used+" · " : ""}}${{isoText[r.iso_status]||""}} ${{r.cost_flag||""}}${{r.usable?"":" · низкое качество"}}</span></td>
       <td class="num">${{lossCell}}</td>
       <td class="num">${{accCell}}</td>
       <td class="num">${{effCell}}</td>
@@ -243,57 +260,77 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
   document.getElementById("board").innerHTML = head + body;
 }})();
 
+// ---------- families ----------
+(function() {{
+  const F = M.families || {{}};
+  const order = ["cnn", "convbest", "plain", "gru", "lstm", "deepset", "mlp"];
+  const label = {{"cnn": "CNN (2×Conv1d k=5)", "convbest": "трансформер + свёртка k=9",
+                  "plain": "плоский трансформер", "gru": "GRU", "lstm": "LSTM",
+                  "deepset": "per-token MLP + mean", "mlp": "MLP по всей последовательности"}};
+  const rows = order.filter(k => F[k]).map(k => {{
+    const f = F[k];
+    const rt = f.R_vs_transformer;
+    return `<tr><td><b>${{label[k]||k}}</b></td>
+      <td class="num">${{f.idea}}</td>
+      <td class="num">${{fmt(f.loss,3)}}</td>
+      <td class="num">${{(f.acc*100).toFixed(1)}}%</td>
+      <td class="num">${{f.P}}</td>
+      <td class="num">${{rt ? (k==="convbest" ? "+"+((rt-1)*100).toFixed(0)+"%" : "≥ +"+((rt-1)*100).toFixed(0)+"%") : "—"}}</td></tr>`;
+  }}).join("");
+  document.getElementById("fams").innerHTML =
+    `<table><tr><th>семейство</th><th>лучшая модель</th><th>loss</th><th>acc</th><th>P_core</th>
+     <th>против трансформерной лестницы</th></tr>${{rows}}</table>`;
+}})();
+
 // ---------- ladder chart ----------
 (function() {{
-  const pts = ((M.ladders && M.ladders.convbest) || []).slice().sort((a,b)=>a.P-b.P);
-  const G = M.goal || {{}};
-  if (pts.length < 2) {{ document.getElementById("ladder").innerHTML = ""; return; }}
-  const W = 1060, H = 400, L = 68, R = 150, T = 24, B = 48;
-  const xs = pts.map(p => Math.log(p.P));
-  const x0 = Math.min(...xs) - 0.15, x1 = Math.max(...xs) + 0.15;
-  const ysL = pts.map(p => p.L);
-  const y0 = Math.min(...ysL) - 0.06, y1 = Math.max(...ysL) + 0.06;
-  const sx = v => L + (Math.log(v) - x0) / (x1 - x0) * (W - L - R);
+  const Ld = M.ladders || {{}}, G = M.goal || {{}}, F = M.families || {{}};
+  const series = [{{k:"convbest", c:"#4c9be8", name:"трансформер + conv k=9"}},
+                  {{k:"cnn", c:"#f0a04b", name:"CNN"}}]
+                 .filter(s => (Ld[s.k]||[]).length > 1);
+  if (!series.length) {{ document.getElementById("ladder").innerHTML = ""; return; }}
+  const all = series.flatMap(s => Ld[s.k]);
+  const W = 1060, H = 420, L = 68, R = 170, T = 26, B = 50;
+  const xs = all.map(p => Math.log(p.P));
+  const x0 = Math.min(...xs) - 0.12, x1 = Math.max(...xs) + 0.12;
+  const ls = all.map(p => p.L);
+  const y0 = Math.min(...ls) - 0.05, y1 = Math.max(...ls) + 0.05;
   const sxx = v => L + (v - x0) / (x1 - x0) * (W - L - R);
+  const sx = v => sxx(Math.log(v));
   const sy = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
-  // iso-quality parameter count for the champion: inverse interpolation of L over the rungs
-  let peq = null;
-  if (G.best_loss_idea_of_that_model !== undefined && G.best_loss_idea_of_that_model !== null) {{
-    const target = G.best_loss_idea_of_that_model;
-    for (let i = 0; i < pts.length - 1; i++) {{
-      if (pts[i].L >= target && target >= pts[i+1].L) {{
-        const f = (pts[i].L - target) / Math.max(1e-9, pts[i].L - pts[i+1].L);
-        peq = Math.exp(Math.log(pts[i].P) + f * (Math.log(pts[i+1].P) - Math.log(pts[i])));
-      }}
-    }}
-  }}
   const grid = [];
   for (let i = 0; i <= 5; i++) {{
     const v = y0 + (y1 - y0) * i / 5;
     grid.push(`<line x1="${{L}}" x2="${{W-R}}" y1="${{sy(v)}}" y2="${{sy(v)}}" stroke="#243040" stroke-dasharray="2 4"/>
       <text class="tick" x="${{L-8}}" y="${{sy(v)+3}}" text-anchor="end">${{v.toFixed(2)}}</text>`);
   }}
-  const line = pts.map(p => sx(p.P) + "," + sy(p.L)).join(" ");
-  const dots = pts.map(p => `<circle cx="${{sx(p.P)}}" cy="${{sy(p.L)}}" r="4.5" fill="#4c9be8">
-      <title>${{Math.round(p.P)}} параметров — loss ${{fmt(p.L)}}</title></circle>
-      <text class="tick" x="${{sx(p.P)}}" y="${{sy(p.L)-10}}" text-anchor="middle">${{(p.P/1000).toFixed(1)}}k</text>`).join("");
-  let champ = "";
-  if (G.best_P && peq) {{
-    const cx = sx(G.best_P), cy = sy(G.best_loss_idea_of_that_model), px = sx(peq);
-    champ = `<line x1="${{cx}}" y1="${{cy}}" x2="${{px}}" y2="${{cy}}" stroke="#3ddc84" stroke-dasharray="4 4"/>
-      <line x1="${{px}}" y1="${{cy}}" x2="${{px}}" y2="${{H-B}}" stroke="#3ddc84" stroke-dasharray="4 4"/>
-      <circle cx="${{cx}}" cy="${{cy}}" r="6.5" fill="#3ddc84" stroke="#0f1216" stroke-width="1.5"/>
-      <text class="tick" x="${{cx-10}}" y="${{cy-12}}" text-anchor="end" fill="#3ddc84">${{G.best_idea}}</text>
-      <text class="tick" x="${{cx-10}}" y="${{cy-2}}" text-anchor="end" fill="#3ddc84">${{G.best_P}} парам. · ${{fmt(G.best_loss_idea_of_that_model)}}</text>
-      <text class="tick" x="${{px+6}}" y="${{cy-8}}" fill="#3ddc84">P_eq ≈ ${{Math.round(peq)}}</text>`;
+  let body = "";
+  series.forEach(s => {{
+    const pts = Ld[s.k].slice().sort((a,b)=>a.P-b.P);
+    body += `<polyline points="${{pts.map(p => sx(p.P)+","+sy(p.L)).join(" ")}}" fill="none"
+      stroke="${{s.c}}" stroke-width="2"/>`;
+    body += pts.map(p => `<circle cx="${{sx(p.P)}}" cy="${{sy(p.L)}}" r="4" fill="${{s.c}}">
+      <title>${{s.name}}: ${{Math.round(p.P)}} парам. — loss ${{fmt(p.L)}}</title></circle>`).join("");
+    const last = pts[pts.length-1];
+    body += `<text class="tick" x="${{sx(last.P)+10}}" y="${{sy(last.L)+4}}" fill="${{s.c}}">${{s.name}}</text>`;
+  }});
+  const marks = [];
+  if (F.cnn && F.cnn.P) {{
+    const cx = sx(F.cnn.P), cy = sy(F.cnn.loss);
+    marks.push(`<circle cx="${{cx}}" cy="${{cy}}" r="6" fill="#f0a04b" stroke="#0f1216" stroke-width="1.5"/>
+      <text class="tick" x="${{cx+8}}" y="${{cy+16}}" fill="#f0a04b">${{F.cnn.idea}}</text>`);
+  }}
+  if (G.best_P && G.best_loss_idea_of_that_model) {{
+    const cx = sx(G.best_P), cy = sy(G.best_loss_idea_of_that_model);
+    marks.push(`<circle cx="${{cx}}" cy="${{cy}}" r="6" fill="#3ddc84" stroke="#0f1216" stroke-width="1.5"/>
+      <text class="tick" x="${{cx-9}}" y="${{cy-9}}" text-anchor="end" fill="#3ddc84">${{G.best_idea}} (${{G.best_P}})</text>`);
   }}
   document.getElementById("ladder").innerHTML = `<svg viewBox="0 0 ${{W}} ${{H}}" width="100%" height="${{H}}">
     ${{grid.join("")}}
     <line x1="${{L}}" x2="${{W-R}}" y1="${{H-B}}" y2="${{H-B}}" stroke="#243040"/>
     <line x1="${{L}}" x2="${{L}}" y1="${{T}}" y2="${{H-B}}" stroke="#243040"/>
-    <polyline points="${{line}}" fill="none" stroke="#4c9be8" stroke-width="2"/>
-    ${{dots}}${{champ}}
-    <text class="tick" x="${{(L+W-R)/2}}" y="${{H-12}}" text-anchor="middle">параметры (лог. шкала)</text>
+    ${{body}}${{marks.join("")}}
+    <text class="tick" x="${{(L+W-R)/2}}" y="${{H-14}}" text-anchor="middle">параметры (лог. шкала)</text>
     <text class="tick" x="16" y="${{T+4}}" transform="rotate(-90 16 ${{T+4}})" text-anchor="end">медианный test loss</text>
   </svg>`;
 }})();

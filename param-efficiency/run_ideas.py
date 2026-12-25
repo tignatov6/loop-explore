@@ -263,6 +263,52 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
     "shp_h1_aug4": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
                      "pool_mix": 1, "aug_shift": 4, "ema": 0.99, "n_heads": 1},
                     "single-head reuse point with aug 4", "regulariser check on the winner"),
+    # ---- plain non-transformer baselines on the identical tokens/budget ----
+    "gru_d16": ({"arch": "gru", "d_model": 16}, "1-layer GRU, hidden 16",
+                "recurrence is the natural prior for a 40-step signal"),
+    "gru_d24": ({"arch": "gru", "d_model": 24}, "1-layer GRU, hidden 24",
+                "does a recurrent stack beat attention+conv at equal parameters?"),
+    "gru_d32": ({"arch": "gru", "d_model": 32}, "1-layer GRU, hidden 32", "capacity on the recurrent side"),
+    "gru_d16_aug3": ({"arch": "gru", "d_model": 16, "aug_shift": 3},
+                     "GRU hidden 16 + shift aug 3", "does the transformer's best regulariser transfer?"),
+    "gru_d16_ema": ({"arch": "gru", "d_model": 16, "ema": 0.99}, "GRU hidden 16 + EMA", "variance reduction on the RNN"),
+    "lstm_d16": ({"arch": "lstm", "d_model": 16}, "1-layer LSTM, hidden 16", "gated recurrence vs GRU"),
+    "lstm_d24": ({"arch": "lstm", "d_model": 24}, "1-layer LSTM, hidden 24", "LSTM at the champion's parameter scale"),
+    "cnn_d24": ({"arch": "cnn", "d_model": 24}, "two Conv1d(k=5) layers + mean/max pool",
+                "a plain CNN, no attention anywhere"),
+    "cnn_d24_aug3": ({"arch": "cnn", "d_model": 24, "aug_shift": 3}, "plain CNN + shift aug 3",
+                     "regulariser transfer to the CNN"),
+    "cnn_d32": ({"arch": "cnn", "d_model": 32}, "plain CNN, width 32", "CNN capacity axis"),
+    "mlp_d8": ({"arch": "mlp", "d_model": 8}, "flatten-the-sequence MLP (320->32->32)",
+               "the no-structure control: is position-only mixing enough?"),
+    "deepset_d24": ({"arch": "deepset", "d_model": 24}, "per-token MLP + mean pool",
+                    "parameter sharing over positions without attention or conv"),
+    "cnn_d16_aug3_ema": ({"arch": "cnn", "d_model": 16, "aug_shift": 3, "ema": 0.99},
+                         "plain CNN width 16 + aug3 + EMA", "CNN on the champion's recipe"),
+    "cnn_d24_aug3_ema": ({"arch": "cnn", "d_model": 24, "aug_shift": 3, "ema": 0.99},
+                         "plain CNN width 24 + aug3 + EMA", "CNN at champion parameters"),
+    "cnn_d32_aug3_ema": ({"arch": "cnn", "d_model": 32, "aug_shift": 3, "ema": 0.99},
+                         "plain CNN width 32 + aug3 + EMA", "CNN capacity with the good recipe"),
+    "cnn_d48_aug3_ema": ({"arch": "cnn", "d_model": 48, "aug_shift": 3, "ema": 0.99},
+                         "plain CNN width 48 + aug3 + EMA", "where does the CNN saturate?"),
+    "lstm_d24_aug3_ema": ({"arch": "lstm", "d_model": 24, "aug_shift": 3, "ema": 0.99},
+                          "LSTM width 24 + aug3 + EMA", "fair shot for recurrence"),
+    "gru_d32_aug3_ema": ({"arch": "gru", "d_model": 32, "aug_shift": 3, "ema": 0.99},
+                         "GRU width 32 + aug3 + EMA", "fair shot for gated recurrence"),
+    # ---- shape of the winning CNN ----
+    "cnn_k3_d32": ({"arch": "cnn", "d_model": 32, "cnn_k": 3, "aug_shift": 3, "ema": 0.99},
+                   "CNN kernel 3 at width 32", "is a narrow kernel enough once there is depth?"),
+    "cnn_k7_d32": ({"arch": "cnn", "d_model": 32, "cnn_k": 7, "aug_shift": 3, "ema": 0.99},
+                   "CNN kernel 7 at width 32", "wider receptive field per layer"),
+    "cnn_k9_d32": ({"arch": "cnn", "d_model": 32, "cnn_k": 9, "aug_shift": 3, "ema": 0.99},
+                   "CNN kernel 9 at width 32", "the transformer's favourite kernel, now standalone"),
+    "cnn_l3_d32": ({"arch": "cnn", "d_model": 32, "cnn_layers": 3, "aug_shift": 3, "ema": 0.99},
+                   "three conv layers at width 32", "depth helps a CNN?"),
+    "cnn_l4_d32": ({"arch": "cnn", "d_model": 32, "cnn_layers": 4, "aug_shift": 3, "ema": 0.99},
+                   "four conv layers at width 32", "where does CNN depth saturate?"),
+    "cnn_share3_d32": ({"arch": "cnn", "d_model": 32, "cnn_layers": 3, "share_cnn": True,
+                        "aug_shift": 3, "ema": 0.99},
+                       "one conv layer run three times (params shared)", "reuse on the CNN side"),
     "arch_best": ({"norm": "rms", "kv_heads": 1, "conv_mixer": 5}, "combination of the individually promising switches",
                   "additive gains if each is real"),
     "ema_aug3_mid2": ({"ema": 0.99, "aug_shift": 3, "loop": "middle", "n_cycles": 2},
@@ -283,6 +329,12 @@ PRESETS = {
     "arch2": ["shared_blocks2", "shared_blocks3", "zero_init", "relu2", "attn_pool"],
     "arch3": ["arch_best"],
     "conv9a": ["conv9_base", "conv9_depth3_d20", "conv9_mlp2", "conv9_rmsnorm"],
+    "baselines": ["gru_d16", "gru_d24", "gru_d32", "lstm_d16", "lstm_d24",
+                  "cnn_d24", "cnn_d32", "mlp_d8", "deepset_d24"],
+    "cnnshape": ["cnn_k3_d32", "cnn_k7_d32", "cnn_k9_d32", "cnn_l3_d32", "cnn_l4_d32", "cnn_share3_d32"],
+    "cnnfair": ["cnn_d16_aug3_ema", "cnn_d24_aug3_ema", "cnn_d32_aug3_ema", "cnn_d48_aug3_ema",
+                "lstm_d24_aug3_ema", "gru_d32_aug3_ema"],
+    "baselines2": ["gru_d16_aug3", "gru_d16_ema", "cnn_d24_aug3"],
     "shp3": ["shp_h1_zi", "shp_h1_aug4"],
     "shp2": ["shp_h1", "shp_h2_zi", "shp_h2_rms", "shp_h2_relu2"],
     "shrink": ["shp_d12", "shp_mlp2", "shp_mlp2_d12", "shp_mlp3", "shp_d12_k17"],
@@ -302,14 +354,18 @@ def do_calibrate(seeds: list[int], family: str = "plain", widths: list[int] | No
     widths_was_subset = widths is not None
     if widths is None:
         widths = [8, 12, 16, 24, 32]
-        if family != "plain":
+        if family == "cnn":
+            widths = [8, 12, 16, 24, 32, 48, 64]
+        elif family != "plain":
             widths += [40, 56]      # long ladder: needed for a strict lower bound on R
     # ladder keeps the *plain* recipe so the reference rung matches conv9_base;
     # aug/ema are ideas in their own right, not part of the ladder
     if family == "conv9":
         extra = {"conv_mixer": 9}
-    elif family == "convbest":      # ladder on the winning recipe
+    elif family == "convbest":      # ladder on the transformer recipe
         extra = {"conv_mixer": 9, "aug_shift": 3, "ema": 0.99}
+    elif family == "cnn":           # ladder on the plain-CNN recipe
+        extra = {"arch": "cnn", "aug_shift": 3, "ema": 0.99}
     else:
         extra = {}
     rows = []
@@ -379,7 +435,7 @@ def main() -> None:
             print(f"{k:20s} {hyp}\n{'':20s} -> {exp}")
         return
     if args.cmd == "calibrate":
-        fam = args.names[0] if (args.names and args.names[0] in ("conv9", "convbest")) else "plain"
+        fam = args.names[0] if (args.names and args.names[0] in ("conv9", "convbest", "cnn")) else "plain"
         wid = [int(w) for w in args.widths.split(",")] if args.widths else None
         do_calibrate([int(s) for s in args.calib_seeds.split(",")], family=fam, widths=wid)
         return
