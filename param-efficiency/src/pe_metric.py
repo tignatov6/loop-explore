@@ -54,6 +54,78 @@ def _median(xs: list[float]) -> float:
     return float(np.median(xs)) if xs else float("nan")
 
 
+# --------------------------------------------------------------------------- #
+# Ladder-relative efficiency (the current headline metric)
+#
+# The reference is a *ladder*: one recipe trained at several widths, each rung
+# measured on the same budget. The efficiency of an idea is then an
+# iso-quality parameter ratio found by interpolating inside the ladder:
+#
+#     R_iso = P_eq(L_idea) / P_idea
+#
+# with no extrapolation. Ladders saturate (loss flattens), so a cumulative
+# minimum is applied to the rungs; an idea better than every rung is reported
+# as "above_ladder" with a lower bound P_eq >= P_max, never as a finite number.
+# Project convention: efficiency % = (R_iso - 1) * 100, target 150% (= R 2.5).
+# --------------------------------------------------------------------------- #
+LADDERS = {
+    "convbest": ROOT / "runs" / "calibration_convbest.json",   # conv9 + aug3 + ema
+    "conv9": ROOT / "runs" / "calibration_conv9.json",         # conv9, plain recipe
+    "plain": ROOT / "runs" / "calibration.json",               # no conv at all
+}
+LADDER_LABEL = {
+    "convbest": "conv9+aug3+ema (best recipe)",
+    "conv9": "conv9 (plain recipe)",
+    "plain": "plain transformer",
+}
+
+
+def _load_ladder(path: Path) -> dict | None:
+    if not path.exists():
+        return None
+    data = json.loads(path.read_text())
+    pts = sorted(data.get("points", []), key=lambda p: p["P_core"])
+    if len(pts) < 2:
+        return None
+    n_seeds = max(1, len(data.get("seeds", [])))
+    P = [float(p["P_core"]) for p in pts]
+    # medians: the seed distribution has collapses on this testbed, and the
+    # idea side is judged on medians too, so both sides use the same statistic
+    L = [float(p.get("loss_med", p["loss"])) for p in pts]
+    # uncertainty of a *rung* is the standard error of its seed mean, not the
+    # seed spread: the ladder point is an estimate, and its error is what
+    # propagates into the interpolated parameter count
+    # error of a median ~ 1.253 * sd / sqrt(n)
+    S = [1.253 * float(p.get("loss_std", 0.0)) / math.sqrt(max(1, int(p.get("n_seeds", n_seeds))))
+         for p in pts]
+    Lc = list(np.minimum.accumulate(L))          # saturating ladders: enforce monotone
+    return {"P": P, "L": Lc, "L_raw": L, "sd": S, "se": S, "seeds": data.get("seeds", [])}
+
+
+def _p_equiv(L_idea: float, lad: dict) -> tuple[float | None, str]:
+    P, L = lad["P"], lad["L"]
+    if L_idea < L[-1]:
+        return None, "above_ladder"        # beats the biggest rung: P_eq > P_max
+    if L_idea > L[0]:
+        return None, "below_ladder"        # worse than the smallest rung
+    for i in range(len(P) - 1):
+        if L[i] >= L_idea >= L[i + 1]:
+            span = L[i] - L[i + 1]
+            frac = 0.0 if span <= 1e-12 else (L[i] - L_idea) / span
+            x = math.log(P[i]) + frac * (math.log(P[i + 1]) - math.log(P[i]))
+            return float(math.exp(x)), "inside"
+    return None, "below_ladder"
+
+
+def _p_equiv_boot(L_idea: float, lad: dict, rng) -> float | None:
+    """Parametric bootstrap: redraw each rung from N(L, sd) and the idea loss."""
+    L = [l + (sd * rng.standard_normal() if sd > 0 else 0.0)
+         for l, sd in zip(lad["L_raw"], lad["sd"])]
+    lad_b = {"P": lad["P"], "L": list(np.minimum.accumulate(L)), "L_raw": L, "sd": lad["sd"]}
+    pe, _ = _p_equiv(L_idea, lad_b)
+    return pe
+
+
 def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
     recs = [json.loads(l) for l in journal.read_text().splitlines() if l.strip()]
     if steps is not None:
@@ -205,6 +277,62 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
             rec["decision"] = ""
         out.append(rec)
 
+    # ---- ladder-relative efficiency ---- #
+    ladders = {k: _load_ladder(v) for k, v in LADDERS.items()}
+    ladder_pts = {k: ([] if lad is None else
+                      [{"P": p, "L": l, "sd": sd, "se": se}
+                       for p, l, sd, se in zip(lad["P"], lad["L_raw"], lad["sd"], lad["se"])])
+                  for k, lad in ladders.items()}
+    rng = np.random.default_rng(0)
+    for rec in out:
+        rec["R_iso"] = rec["R_iso_conv9"] = None
+        rec["R_iso_plain"] = None
+        rec["iso_status"] = ""
+        rec["P_eq"] = None
+        lad = ladders.get("convbest")
+        if lad is None or rec.get("loss_med") is None:
+            continue
+        pe, status = _p_equiv(rec["loss_med"], lad)
+        rec["iso_status"] = status
+        rec["P_eq"] = pe
+        if pe is not None:
+            rec["R_iso"] = float(pe / rec["P_core"])
+            draws = []
+            seeds_l = [float(x["test_loss"]) for x in rec.get("runs", [])]
+            for _ in range(400):
+                li = _median(list(rng.choice(seeds_l, len(seeds_l)))) if seeds_l else rec["loss_med"]
+                pb = _p_equiv_boot(li, lad, rng)
+                if pb is not None:
+                    draws.append(pb / rec["P_core"])
+            if len(draws) >= 50:
+                rec["R_iso_ci"] = [float(np.percentile(draws, 2.5)),
+                                   float(np.percentile(draws, 97.5))]
+        else:
+            # lower bound: even the biggest rung is not enough
+            rec["R_iso_lower_bound"] = float(lad["P"][-1] / rec["P_core"]) if status == "above_ladder" else None
+        for alt in ("conv9", "plain"):
+            lb = ladders.get(alt)
+            if lb is None:
+                continue
+            pe2, st2 = _p_equiv(rec["loss_med"], lb)
+            if pe2 is not None:
+                rec["R_iso_" + alt] = float(pe2 / rec["P_core"])
+            elif st2 == "above_ladder":
+                rec["R_iso_" + alt] = float(lb["P"][-1] / rec["P_core"])   # lower bound
+                rec["iso_status_" + alt] = "above_ladder"
+
+    # A ratio alone would reward degenerate 1.3k-parameter models: the ladder is
+    # steepest there, so a weak model still earns a big ratio. Only models that
+    # clear a quality bar are ranked as candidates; the rest stay in the table.
+    for r in out:
+        r["eff_pct"] = (r["R_iso"] - 1) * 100 if r.get("R_iso") else None
+        r["usable"] = bool(base_med and r.get("loss_med") is not None
+                           and r["loss_med"] <= 0.75 * base_med)
+    cand = [r for r in out if r.get("R_iso") and r.get("usable")
+            and not r["idea"].startswith("calib_")]
+    by_iso_all = sorted([r for r in out if r.get("R_iso") and not r["idea"].startswith("calib_")],
+                        key=lambda r: -r["R_iso"])
+    by_iso = sorted(cand, key=lambda r: -r["R_iso"]) or by_iso_all
     ideas = [r for r in out if not r["idea"].startswith("calib_")]
     ideas.sort(key=lambda r: (r["loss_med"]))
     by_R = sorted([r for r in ideas if r.get("R_paired") or r.get("R")],
@@ -224,6 +352,24 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                                         if r.get("R_identifiable") and r.get("R_paired")), None),
         "best_R": (by_R[0].get("R_paired") or by_R[0].get("R")) if by_R else None,
         "target_R": INFLATION_TARGET,
+        "ladders": ladder_pts,
+        "ladder_labels": LADDER_LABEL,
+        "goal": {
+            "target_pct": (INFLATION_TARGET - 1) * 100,
+            "target_R": INFLATION_TARGET,
+            "best_R_iso": by_iso[0]["R_iso"] if by_iso else None,
+            "best_idea": by_iso[0]["idea"] if by_iso else None,
+            "best_pct": (by_iso[0]["R_iso"] - 1) * 100 if by_iso else None,
+            "best_ci": by_iso[0].get("R_iso_ci") if by_iso else None,
+            "reached": bool(by_iso and by_iso[0]["R_iso"] >= INFLATION_TARGET),
+            "best_loss_idea_of_that_model": by_iso[0].get("loss_med") if by_iso else None,
+            "best_acc": by_iso[0].get("acc_med") if by_iso else None,
+            "best_P": by_iso[0]["P_core"] if by_iso else None,
+            "best_R_iso_any": by_iso_all[0]["R_iso"] if by_iso_all else None,
+            "best_idea_any": by_iso_all[0]["idea"] if by_iso_all else None,
+            "quality_bar": "loss <= 0.75 x plain baseline",
+            "ladder": LADDER_LABEL["convbest"],
+        },
         "n_ideas": len(ideas),
         "generated": time.time(),
     }

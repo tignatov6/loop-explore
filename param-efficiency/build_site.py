@@ -63,9 +63,10 @@ svg text {{ fill:var(--txt); }}
 .tick {{ fill:var(--dim); font-size:10px; }}
 </style></head><body><div class="wrap">
 <h1>Ум на параметр — журнал экспериментов</h1>
-<p class="sub">MNIST-1D как последовательность токенов · фиксированный бюджет · метрика: калиброванные
-эффективные параметры <code>R = P_eff / P_core</code>. R&nbsp;=&nbsp;2 значит, что обычной сети нужно
-вдвое больше параметров, чтобы достичь того же лосса.</p>
+<p class="sub">MNIST-1D как последовательность токенов · фиксированный бюджет · метрика: изо-качественное
+отношение параметров по <b>лестнице</b> — та же рецептура, обученная на разных ширинах.
+<code>R = P_eq(L) / P_core</code>: сколько параметров стандартной рецептуры нужно, чтобы достичь
+лосса идеи. В процентах: <code>(R−1)·100</code>, цель +150% (R&nbsp;=&nbsp;2.5).</p>
 
 <div class="cards" id="cards"></div>
 
@@ -74,10 +75,16 @@ svg text {{ fill:var(--txt); }}
 данный момент; подписи — моменты улучшения, в процентах к базовой линии по лоссу.</p>
 <div class="panel"><div id="chart"></div></div>
 
+<h2>Лестница и чемпион</h2>
+<p class="note">Точки — ступени лестницы (лучшая рецептура, медианный лосс по сидам). Зелёная точка —
+чемпион по эффективности при выполненном пороге качества; штриховые линии показывают, сколько
+параметров лестнице нужно, чтобы достичь его лосса (<code>P_eq</code>).</p>
+<div class="panel"><div id="ladder"></div></div>
+
 <h2>Таблица лидеров</h2>
 <div class="panel"><table id="board"></table></div>
 
-<h2>Калибровка и разрешение метрики</h2>
+<h2>Лестницы: из чего считается эффективность</h2>
 <div class="panel" id="calib"></div>
 
 <h2>Все прогоны</h2>
@@ -87,9 +94,13 @@ svg text {{ fill:var(--txt); }}
 <div class="panel" style="font-size:13px">
 <p><b>U</b> — прирост информации на токен относительно униграммы без параметров (наты).</p>
 <p><b>PE_raw</b> = U / P_core — сырая величина, вознаграждает маленькие модели, приведена для отчётности.</p>
-<p><b>R</b> — основная метрика: опорная кривая <code>L(P) = c + a·P^(-alpha)</code> фитится на семье
-обычных трансформеров, затем лосс идеи обращается в «сколько параметров нужно обычной сети».
-Вне диапазона калибровки R помечается как экстраполяция.</p>
+<p><b>R (лестница)</b> — основная метрика: опорная рецептура обучается на нескольких ширинах,
+лосс идеи обращается в параметры интерполяцией внутри лестницы:
+<code>R = P_eq / P_core</code>, в процентах <code>(R−1)·100</code>. Экстраполяции нет; идея,
+обогнавшая верхнюю ступень, получает нижнюю оценку <code>≥</code>.</p>
+<p><b>Порог качества</b> — отношение параметров само по себе вознаграждает вырожденные модели
+(лестница крутая на малых ширинах), поэтому кандидатом считается только модель с
+<code>loss ≤ 0.75 × базовая</code>; остальные остаются в таблице с пометкой.</p>
 <p><b>CE_eff</b> = U / FLOP_step — параметрическая эффективность может покупаться вычислениями, поэтому
 идея принимается только если она не ухудшает CE_eff более чем на 20%.</p>
 <p><b>Парная метрика</b> — главный инструмент разрешения: одинаковые сиды означают одинаковую
@@ -117,16 +128,19 @@ const pct = (R) => (R === null || R === undefined || Number.isNaN(R)) ? "—"
 const savedPct = (R) => (R === null || R === undefined || Number.isNaN(R)) ? "—"
       : (1 - 1 / R) * 100;
 const cardPct = (v) => v === "—" ? "—" : (v >= 0 ? "+" : "") + v.toFixed(0) + "%";
+const G = M.goal || {{}};
 const cards = [
-  ["экспериментов", ideas.length, "идей в журнале"],
-  ["лучший эффект", M.best_loss_pct ? (M.best_loss_pct>0?"−":"+") + Math.abs(M.best_loss_pct).toFixed(0) + "% лосса" : "—",
+  ["эффективность параметров", G.best_R_iso ? "+" + ((G.best_R_iso-1)*100).toFixed(0) + "%" : "—",
+   (G.best_idea || "") + " · " + (G.best_P || "—") + " парам. · R=" + fmt(G.best_R_iso,2)],
+  ["цель", "+150%", G.reached ? "достигнута (R=2.5 ⟶ " + fmt(G.best_R_iso,2) + ")" : "пока не достигнута"],
+  ["эта модель", fmt(G.best_loss_idea_of_that_model, 3) + " лосс",
+   "accuracy " + (G.best_acc ? (G.best_acc*100).toFixed(1) + "%" : "—") + " · " + (G.best_P||"—") + " парам."],
+  ["лучший эффект", M.best_loss_pct ? "−" + Math.abs(M.best_loss_pct).toFixed(0) + "% лосса" : "—",
    M.best_loss_idea || ""],
-  ["эффективность (измеримая)", M.best_identifiable_R ? "+" + ((M.best_identifiable_R-1)*100).toFixed(0) + "%" : "—",
-   M.best_identifiable_idea || ""],
-  ["цель", "+150%", "эффективность параметров (R=2.5)"],
-  ["принято", accepted, "парный CI не накрывает 0"],
-  ["базовый лосс", fmt(M.baseline_loss,4), "нат/пример, MNIST-1D test"],
-  ["нужно для цели", M.fit ? fmt(M.fit.deltaL_for_target, 4) : "—", "surplus ΔL, нат"],
+  ["экспериментов", ideas.length, "идей в журнале"],
+  ["базовый лосс", fmt(M.baseline_loss,4), "плоский трансформер d24, нат/пример"],
+  ["ступеней в лестнице", (M.ladders && M.ladders.convbest ? M.ladders.convbest.length : 0),
+   "ширины 1.8k ⟶ 77k параметров"],
 ];
 document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
   `<div class="card"><div class="k">${{k}}</div><div class="v num">${{v}}</div><div class="n">${{n}}</div></div>`).join("");
@@ -166,11 +180,11 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
   const labels = improved.map((p, i) => {{
     const base = M.baseline_loss || p.y;
     const d = base - p.y;
+    const pctImp = base ? (base - p.y) / base * 100 : 0;
     const up = i % 2 === 0 ? -14 : 12;
     return `<line x1="${{sx(p.x)}}" y1="${{sy(p.y)}}" x2="${{sx(p.x)}}" y2="${{sy(p.y)+up-4}}" stroke="#3a4757"/>
       <text class="tick" x="${{sx(p.x)}}" y="${{sy(p.y)+up-8}}" text-anchor="middle" fill="#d7dde5">
         №${{p.x}} ${{p.r.idea}}</text>
-      const pctImp = base ? (base - p.y) / base * 100 : 0;
       <text class="tick" x="${{sx(p.x)}}" y="${{sy(p.y)+up+4}}" text-anchor="middle" fill="#8b96a5">
         ${{pctImp>=0?"+":""}}${{pctImp.toFixed(2)}}%</text>`;
   }}).join("");
@@ -188,9 +202,10 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
 
 // ---------- leaderboard ----------
 (function() {{
-  const rows = ideas.slice().sort((a,b) => (b.R_paired||0) - (a.R_paired||0));
+  const rows = ideas.slice().sort((a,b) => ((b.usable?1:0)-(a.usable?1:0)) ||
+    ((b.R_iso||0) - (a.R_iso||0)));
   const head = `<tr><th>идея</th><th>Δ лосс</th><th>Δ accuracy</th><th>эффективность парам.</th>
-    <th>парный ΔL [95% CI]</th><th>loss ±std</th><th>P_core</th><th>CE_eff</th>
+    <th>парный ΔL [95% CI]</th><th>loss ±std</th><th>P_core</th>
     <th>решение</th><th>гипотеза / механизм</th></tr>`;
   const body = rows.map(r => {{
     const d = decisions[r.decision] || ["cal","—"];
@@ -201,42 +216,107 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
       : `<b>${{lp>=0?"−":"+"}}${{Math.abs(lp).toFixed(0)}}%</b>`;
     const accCell = ap === null || ap === undefined ? "—"
       : `${{ap>=0?"+":""}}${{ap.toFixed(1)}} пп`;
-    const effCell = r.R_identifiable === false
-      ? `<span class="note">вне калибровки</span>`
-      : (r.R_paired ? `<b>${{pct(r.R_paired)>=0?"+":""}}${{pct(r.R_paired).toFixed(0)}}%</b>` : "—");
+    let effCell = "—";
+    if (r.R_iso) {{
+      const ci = r.R_iso_ci ? ` <span class="note">[${{((r.R_iso_ci[0]-1)*100).toFixed(0)}}%…${{((r.R_iso_ci[1]-1)*100).toFixed(0)}}%]</span>` : "";
+      effCell = `<b>${{r.eff_pct>=0?"+":""}}${{r.eff_pct.toFixed(0)}}%</b>${{ci}}`;
+      if (!r.usable) effCell = `<span class="note">${{effCell}} (низкое качество)</span>`;
+    }} else if (r.R_iso_lower_bound) {{
+      effCell = `≥ +${{((r.R_iso_lower_bound-1)*100).toFixed(0)}}%`;
+    }} else if (r.iso_status === "below_ladder") {{
+      effCell = `<span class="note">ниже лестницы</span>`;
+    }}
     return `<tr>
       <td><b>${{r.idea}}</b><br><span class="note">${{r.flag}} ${{r.cost_flag||""}}</span></td>
       <td class="num">${{lossCell}}</td>
       <td class="num">${{accCell}}</td>
       <td class="num">${{effCell}}</td>
       <td class="num">${{pci}}</td>
-      <td class="num">${{fmt(r.loss_med)}} ± ${{fmt(r.loss_std_seed)}}</td>
+      <td class="num">${{fmt(r.loss_med)}}<br><span class="note">± ${{fmt(r.loss_std_seed)}}</span></td>
       <td class="num">${{r.P_core}}</td>
-      <td class="num">${{fmt(r.CE_eff,1)}}</td>
       <td><span class="tag ${{d[0]}}">${{d[1]}}</span></td>
       <td class="note">${{r.note||""}}</td></tr>`;
   }}).join("");
   document.getElementById("board").innerHTML = head + body;
 }})();
 
+// ---------- ladder chart ----------
+(function() {{
+  const pts = ((M.ladders && M.ladders.convbest) || []).slice().sort((a,b)=>a.P-b.P);
+  const G = M.goal || {{}};
+  if (pts.length < 2) {{ document.getElementById("ladder").innerHTML = ""; return; }}
+  const W = 1060, H = 400, L = 68, R = 150, T = 24, B = 48;
+  const xs = pts.map(p => Math.log(p.P));
+  const x0 = Math.min(...xs) - 0.15, x1 = Math.max(...xs) + 0.15;
+  const ysL = pts.map(p => p.L);
+  const y0 = Math.min(...ysL) - 0.06, y1 = Math.max(...ysL) + 0.06;
+  const sx = v => L + (Math.log(v) - x0) / (x1 - x0) * (W - L - R);
+  const sxx = v => L + (v - x0) / (x1 - x0) * (W - L - R);
+  const sy = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+  // iso-quality parameter count for the champion: inverse interpolation of L over the rungs
+  let peq = null;
+  if (G.best_loss_idea_of_that_model !== undefined && G.best_loss_idea_of_that_model !== null) {{
+    const target = G.best_loss_idea_of_that_model;
+    for (let i = 0; i < pts.length - 1; i++) {{
+      if (pts[i].L >= target && target >= pts[i+1].L) {{
+        const f = (pts[i].L - target) / Math.max(1e-9, pts[i].L - pts[i+1].L);
+        peq = Math.exp(Math.log(pts[i].P) + f * (Math.log(pts[i+1].P) - Math.log(pts[i])));
+      }}
+    }}
+  }}
+  const grid = [];
+  for (let i = 0; i <= 5; i++) {{
+    const v = y0 + (y1 - y0) * i / 5;
+    grid.push(`<line x1="${{L}}" x2="${{W-R}}" y1="${{sy(v)}}" y2="${{sy(v)}}" stroke="#243040" stroke-dasharray="2 4"/>
+      <text class="tick" x="${{L-8}}" y="${{sy(v)+3}}" text-anchor="end">${{v.toFixed(2)}}</text>`);
+  }}
+  const line = pts.map(p => sx(p.P) + "," + sy(p.L)).join(" ");
+  const dots = pts.map(p => `<circle cx="${{sx(p.P)}}" cy="${{sy(p.L)}}" r="4.5" fill="#4c9be8">
+      <title>${{Math.round(p.P)}} параметров — loss ${{fmt(p.L)}}</title></circle>
+      <text class="tick" x="${{sx(p.P)}}" y="${{sy(p.L)-10}}" text-anchor="middle">${{(p.P/1000).toFixed(1)}}k</text>`).join("");
+  let champ = "";
+  if (G.best_P && peq) {{
+    const cx = sx(G.best_P), cy = sy(G.best_loss_idea_of_that_model), px = sx(peq);
+    champ = `<line x1="${{cx}}" y1="${{cy}}" x2="${{px}}" y2="${{cy}}" stroke="#3ddc84" stroke-dasharray="4 4"/>
+      <line x1="${{px}}" y1="${{cy}}" x2="${{px}}" y2="${{H-B}}" stroke="#3ddc84" stroke-dasharray="4 4"/>
+      <circle cx="${{cx}}" cy="${{cy}}" r="6.5" fill="#3ddc84" stroke="#0f1216" stroke-width="1.5"/>
+      <text class="tick" x="${{cx-10}}" y="${{cy-12}}" text-anchor="end" fill="#3ddc84">${{G.best_idea}}</text>
+      <text class="tick" x="${{cx-10}}" y="${{cy-2}}" text-anchor="end" fill="#3ddc84">${{G.best_P}} парам. · ${{fmt(G.best_loss_idea_of_that_model)}}</text>
+      <text class="tick" x="${{px+6}}" y="${{cy-8}}" fill="#3ddc84">P_eq ≈ ${{Math.round(peq)}}</text>`;
+  }}
+  document.getElementById("ladder").innerHTML = `<svg viewBox="0 0 ${{W}} ${{H}}" width="100%" height="${{H}}">
+    ${{grid.join("")}}
+    <line x1="${{L}}" x2="${{W-R}}" y1="${{H-B}}" y2="${{H-B}}" stroke="#243040"/>
+    <line x1="${{L}}" x2="${{L}}" y1="${{T}}" y2="${{H-B}}" stroke="#243040"/>
+    <polyline points="${{line}}" fill="none" stroke="#4c9be8" stroke-width="2"/>
+    ${{dots}}${{champ}}
+    <text class="tick" x="${{(L+W-R)/2}}" y="${{H-12}}" text-anchor="middle">параметры (лог. шкала)</text>
+    <text class="tick" x="16" y="${{T+4}}" transform="rotate(-90 16 ${{T+4}})" text-anchor="end">медианный test loss</text>
+  </svg>`;
+}})();
+
 // ---------- calibration ----------
 (function() {{
-  const f = M.fit;
-  if (!f) {{ document.getElementById("calib").innerHTML = "<p class='note'>калибровка не найдена</p>"; return; }}
-  const pts = M.records.filter(r => r.idea.startsWith("calib_")).sort((a,b)=>a.P_core-b.P_core);
-  const rows = pts.map(r => `<tr><td>${{r.idea}}</td><td class="num">${{r.P_core}}</td>
-     <td class="num">${{fmt(r.test_loss_mean)}}</td><td class="num">${{fmt(r.test_loss_std)}}</td></tr>`).join("");
+  const L = M.ladders || {{}}, N = M.ladder_labels || {{}};
+  if (!L.convbest) {{ document.getElementById("calib").innerHTML = "<p class='note'>лестница не найдена</p>"; return; }}
+  const mk = (k) => {{
+    const pts = (L[k]||[]).slice().sort((a,b)=>a.P-b.P);
+    if (!pts.length) return "";
+    const rows = pts.map(p => `<tr><td class="num">${{Math.round(p.P)}}</td>
+      <td class="num">${{fmt(p.L)}}</td><td class="num">${{fmt(p.se,3)}}</td></tr>`).join("");
+    return `<h3 style="font-size:14px;margin:14px 0 4px">${{N[k]||k}}</h3>
+      <table><tr><th>P_core</th><th>медианный loss</th><th>SE</th></tr>${{rows}}</table>`;
+  }};
   document.getElementById("calib").innerHTML = `
-    <p class="note">Каждая идея, обогнавшая <b>все</b> обычные модели калибровки, помечается
-    «вне калибровки»: в этой точке `R` не идентифицируем, поэтому показываются только проценты
-    (Δ лосса и Δ accuracy).</p>
-    <p class="note">Локальный фит: L(P) = <b>${{fmt(f.b,4)}}</b> + <b>${{fmt(f.s,4)}}</b> · ln P
-    (наклон ${{fmt(f.s,4)}} нат на ln P), R² = ${{fmt(f.r2,3)}}, остаток = ${{fmt(f.residual_std,4)}} нат.
-    Диапазон калибровки: ${{Math.round(f.P_range[0])}}…${{Math.round(f.P_range[1])}} параметров,
-    лоссы ${{fmt(f.L_range[1],4)}}…${{fmt(f.L_range[0],4)}}.
-    Чтобы получить R = ${{M.target_R}}, идее нужно обогнать кривую на <b>${{fmt(f.deltaL_for_80pct,4)}} нат</b>
-    при равных параметрах.</p>
-    <table><tr><th>точка</th><th>P_core</th><th>loss</th><th>std</th></tr>${{rows}}</table>`;
+    <p class="note">Метрика больше не опирается на глобальный степенной фит: он ломается, как только
+    идея обгоняет всю калибровочную семью (там R уходил в тысячи). Вместо него — <b>лестница</b>:
+    одна и та же рецептура на разных ширинах, и обращение лосса идеи в параметры <i>интерполяцией
+    внутри лестницы</i>, без экстраполяции. Идея, обогнавшая верхнюю ступень, помечается
+    <code>≥</code> (нижняя оценка).</p>
+    <p class="note">Основная лестница — лучшая рецептура (свёртка k=9 + shift-аугментация + EMA),
+    потому что именно с ней сравниваются кандидаты. Лестницы послабее дают завышенные проценты и
+    приведены только для контекста.</p>
+    ${{mk("convbest")}}${{mk("conv9")}}${{mk("plain")}}`;
 }})();
 
 // ---------- all runs ----------

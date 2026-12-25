@@ -53,7 +53,7 @@ def run_once(cfg: dict, seed: int, budget: dict | None = None) -> dict:
     task = (tok, lab)
     ema_decay = cfg.get("ema") or None
     model_cfg = {k: v for k, v in cfg.items()
-                 if not k.startswith("_") and k not in ("tag", "ema", "aug_shift")}
+                 if not k.startswith("_") and k not in ("tag", "ema", "aug_shift", "family")}
     model = TinyCls(vocab=meta["n_bins"], seq_len=meta["seq_len"], **model_cfg)
     counts = model.param_counts()
     opt = torch.optim.AdamW(model.parameters(), lr=b["lr"], weight_decay=b["wd"], betas=(0.9, 0.95))
@@ -140,6 +140,7 @@ def run_idea(name: str, cfg: dict, seeds: list[int], note: str = "", budget: dic
         "status": "measured",
         "decision": "",
         "tag": cfg.get("tag", ""),
+        "family": cfg.get("family", "plain"),
     }
     if journal is not None:
         journal.parent.mkdir(parents=True, exist_ok=True)

@@ -112,6 +112,157 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
               "R>1 if GELU is wasting the hidden width"),
     "attn_pool": ({"pool": "attn"}, "learned attention pooling instead of mean",
                   "R>1: not all positions matter equally for the label"),
+    # ---- conv9 family: the strongest architecture is now the baseline ----
+    "conv9_base": ({"conv_mixer": 9}, "conv-mixer baseline: d24 / 2 layers / conv k=9",
+                   "reference R=1 inside the conv9 family"),
+    "conv9_rmsnorm": ({"conv_mixer": 9, "norm": "rms"}, "RMSNorm on top of the conv arm",
+                      "R>1 if norms shrink the parameter bill"),
+    "conv9_depth3_d20": ({"conv_mixer": 9, "n_layers": 3, "d_model": 20},
+                         "depth-for-width now that local mixing is in place",
+                         "the earlier depth verdict may flip once the inductive bias is right"),
+    "conv9_mlp2": ({"conv_mixer": 9, "mlp_ratio": 2.0}, "smaller MLP on top of conv mixing",
+                   "R>1 if the conv now carries the capacity"),
+    "conv9_dil2": ({"conv_mixer": 9, "conv_dil": 2}, "dilated conv: receptive field 17 at the same parameter count",
+                   "R>1 if the gain is about receptive field, not parameter count"),
+    "conv9_stack2": ({"conv_mixer": 9, "conv_layers": 2}, "two stacked depthwise convs",
+                     "more local capacity where it pays"),
+    "conv9_gate": ({"conv_mixer": 9, "conv_gate": True}, "gated conv branch",
+                   "R>1 if the model should choose when to mix locally"),
+    "conv9_aug3": ({"conv_mixer": 9, "aug_shift": 3}, "conv arm + shift augmentation",
+                   "regularisation on the best inductive bias"),
+    "conv9_ema": ({"conv_mixer": 9, "ema": 0.99}, "conv arm + weight averaging",
+                  "variance reduction on the best inductive bias"),
+    # ---- attention-free mixing: at T=40 a depthwise stack may not need attention ----
+    "convonly2": ({"conv_mixer": 9, "conv_only": 2},
+                  "both layers attention-free: dwconv k=9 + pointwise (MobileNet-style)",
+                  "removes ~24% of the parameters; verdict = how much global mixing is worth"),
+    "convonly2_dil2": ({"conv_mixer": 9, "conv_only": 2, "conv_dil": 2},
+                       "attention-free with dilation 2 (receptive span ~33 of 40 tokens)",
+                       "buys global reach with dilation instead of attention"),
+    "convonly2_gate": ({"conv_mixer": 9, "conv_only": 2, "conv_gate": True},
+                       "attention-free + gated local branch", "cheap gating where mixing is local"),
+    "convonly3_d16": ({"conv_mixer": 9, "conv_only": 3, "n_layers": 3, "d_model": 16},
+                      "3 attention-free layers at width 16: depth instead of width",
+                      "R>1 if depth is cheap once attention is gone"),
+    "hybrid1": ({"conv_mixer": 9, "conv_only": 1},
+                "one attention layer + one attention-free layer",
+                "middle point: is a single global layer enough?"),
+    # ---- multiscale local mixing + cheap global summary (all with the winning regulariser) ----
+    "mx_k9k17": ({"conv_mixer": 9, "conv_ks": "9,17", "aug_shift": 3, "ema": 0.99},
+                 "parallel depthwise k=9 and k=17 (receptive field 17, two scales)",
+                 "R>1 if two scales beat one kernel at 6% more parameters"),
+    "mx_k3k9k17": ({"conv_mixer": 9, "conv_ks": "3,9,17", "aug_shift": 3, "ema": 0.99},
+                   "three scales 3/9/17", "is a multiscale bank the right local prior?"),
+    "mx_pool": ({"conv_mixer": 9, "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                "conv k=9 + broadcast token mean (global context for d params)",
+                "global summary almost free: R>1 if it replaces attention reach"),
+    "mx_pool_rank": ({"conv_mixer": 9, "pool_mix": 2, "aug_shift": 3, "ema": 0.99},
+                     "global summary through a learned d->d map",
+                     "learned global mixing at 1/8 of an attention layer"),
+    "mx_all": ({"conv_mixer": 9, "conv_ks": "9,17", "pool_mix": 2, "conv_gate": True,
+                "aug_shift": 3, "ema": 0.99},
+               "multiscale + gated + learned global summary, regularised",
+               "stack of the individual wins; R>1 decides whether they add up"),
+    "mx_k9k17_aug5": ({"conv_mixer": 9, "conv_ks": "9,17", "aug_shift": 5, "ema": 0.99},
+                      "multiscale with stronger shift augmentation", "how far regularisation goes"),
+    # ---- isolation controls around mx_pool ----
+    "conv9_aug3_ema": ({"conv_mixer": 9, "aug_shift": 3, "ema": 0.99},
+                       "control: regularised conv9 without any pooling",
+                       "isolates the pooling gain from the regularisation gain"),
+    "mx_pool_noema": ({"conv_mixer": 9, "pool_mix": 1, "aug_shift": 3},
+                      "k9 + pooled global summary, no EMA", "pool gain without EMA"),
+    "mx_pool_noaug": ({"conv_mixer": 9, "pool_mix": 1, "ema": 0.99},
+                      "k9 + pooled global summary, no augmentation", "pool gain without shift aug"),
+    "mx_pool_max": ({"conv_mixer": 9, "pool_mix": 1, "aug_shift": 3, "ema": 0.99,
+                     "n_heads": 8},
+                    "pooled summary with 8 heads (smaller per-head dim)",
+                    "does pooling change the head-count optimum?"),
+    # ---- parameter reuse on the winning recipe: one block, several passes ----
+    "sh_conv9": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "aug_shift": 3, "ema": 0.99},
+                 "one conv9 block reused twice (params counted once, compute twice)",
+                 "R>1 if depth is cheaper than width"),
+    "sh_conv9_pool": ({"conv_mixer": 9, "share_blocks": True, "pool_mix": 1, "n_layers": 2,
+                       "aug_shift": 3, "ema": 0.99},
+                      "shared conv9 block + pooled summary", "reuse plus free global context"),
+    "sh3_conv9": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 3, "aug_shift": 3, "ema": 0.99},
+                  "one conv9 block reused three times", "how far does reuse go?"),
+    "sh2_d16": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                 "aug_shift": 3, "ema": 0.99},
+                "shared block at width 16 (halved parameter bill)", "smallest viable reuse point"),
+    "sh2_d16_pool": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                      "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                     "shared width-16 block + pooled global summary", "reuse + free global context"),
+    "sh3_d16": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 3, "d_model": 16,
+                 "aug_shift": 3, "ema": 0.99},
+                "one width-16 block reused three times", "free depth: does pass 3 still help?"),
+    "sh4_d16": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 4, "d_model": 16,
+                 "aug_shift": 3, "ema": 0.99},
+                "one width-16 block reused four times", "where does reuse saturate?"),
+    "sh2_d20": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 20,
+                 "aug_shift": 3, "ema": 0.99},
+                "shared block at width 20", "balances reuse against width"),
+    "sh2_d16_aug5": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                      "aug_shift": 5, "ema": 0.99},
+                     "shared width-16 block with stronger shift aug", "fewer params need more regularisation"),
+    "sh2_d16_nokv": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                      "kv_heads": 1, "aug_shift": 3, "ema": 0.99},
+                     "shared block with single K/V head (MQA)", "cheapest possible parameter diet"),
+    # ---- fine grid around the reuse point (R_iso ~2.44 at 3312 params) ----
+    "shp_aug4": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                  "pool_mix": 1, "aug_shift": 4, "ema": 0.99},
+                 "reuse point with shift aug 4", "tune the regulariser, not the parameter count"),
+    "shp_ema995": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                    "pool_mix": 1, "aug_shift": 3, "ema": 0.995},
+                   "reuse point with slower EMA", "averaging window vs bias"),
+    "shp_h2": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2},
+               "reuse point with 2 heads (wider per-head)", "head shape at a tiny width"),
+    "shp_zeroinit": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                      "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "zero_init": True},
+                     "reuse point with zero-init branches", "stability of a hard-shared block"),
+    "shp_d18": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 18,
+                 "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                "reuse point at width 18", "is 16-18 the sweet spot?"),
+    "shp_aug3_nopool": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                         "aug_shift": 3, "ema": 0.99},
+                        "reuse point without pooling (pairwise control for the pool)",
+                        "isolates the 48-parameter global summary"),
+    # ---- shrink the reused block: R_iso rewards loss per parameter, and the
+    # ladder is steepest exactly here, so smaller+reused may beat bigger+reused ----
+    "shp_d12": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 12,
+                 "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2},
+                "shared block at width 12 (+pool)", "1.9k params: how far can the diet go?"),
+    "shp_mlp2": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                  "mlp_ratio": 2.0, "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                 "shared width-16 block with half-size MLP", "MLP is the biggest block cost"),
+    "shp_mlp2_d12": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 12,
+                      "mlp_ratio": 2.0, "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2},
+                     "width 12 with half-size MLP", "smallest sane configuration"),
+    "shp_mlp3": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                  "mlp_ratio": 3.0, "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                 "shared width-16 block, MLP ratio 3", "middle of the MLP axis"),
+    "shp_d12_k17": ({"conv_mixer": 9, "conv_ks": "17", "share_blocks": True, "n_layers": 2,
+                     "d_model": 12, "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2},
+                    "width 12 with a single wide k=17 kernel", "receptive field per parameter"),
+    "shp_h1": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 1},
+               "reuse point with a single attention head", "does head splitting matter at width 16?"),
+    "shp_h2_zi": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                   "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2, "zero_init": True},
+                  "best reuse point + zero-init branches", "stability where the same block runs twice"),
+    "shp_h2_rms": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                    "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2, "norm": "rms"},
+                   "best reuse point + RMSNorm", "norm cost at a 3k parameter budget"),
+    "shp_h2_relu2": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                      "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 2,
+                      "mlp_type": "relu2"},
+                     "best reuse point + relu2 MLP", "activation shape at the optimum"),
+    "shp_h1_zi": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                   "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "n_heads": 1, "zero_init": True},
+                  "single-head reuse point + zero-init", "confirmation run for the winner"),
+    "shp_h1_aug4": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
+                     "pool_mix": 1, "aug_shift": 4, "ema": 0.99, "n_heads": 1},
+                    "single-head reuse point with aug 4", "regulariser check on the winner"),
     "arch_best": ({"norm": "rms", "kv_heads": 1, "conv_mixer": 5}, "combination of the individually promising switches",
                   "additive gains if each is real"),
     "ema_aug3_mid2": ({"ema": 0.99, "aug_shift": 3, "loop": "middle", "n_cycles": 2},
@@ -131,24 +282,66 @@ PRESETS = {
     "arch1": ["rmsnorm", "conv_mixer", "patch2", "mqa"],
     "arch2": ["shared_blocks2", "shared_blocks3", "zero_init", "relu2", "attn_pool"],
     "arch3": ["arch_best"],
+    "conv9a": ["conv9_base", "conv9_depth3_d20", "conv9_mlp2", "conv9_rmsnorm"],
+    "shp3": ["shp_h1_zi", "shp_h1_aug4"],
+    "shp2": ["shp_h1", "shp_h2_zi", "shp_h2_rms", "shp_h2_relu2"],
+    "shrink": ["shp_d12", "shp_mlp2", "shp_mlp2_d12", "shp_mlp3", "shp_d12_k17"],
+    "shgrid": ["shp_aug4", "shp_ema995", "shp_h2", "shp_zeroinit", "shp_d18", "shp_aug3_nopool"],
+    "reuse2": ["sh2_d16_pool", "sh3_d16", "sh4_d16", "sh2_d20", "sh2_d16_aug5", "sh2_d16_nokv"],
+    "reuse": ["sh_conv9", "sh_conv9_pool", "sh3_conv9", "sh2_d16"],
+    "poolctl": ["conv9_aug3_ema", "mx_pool_noema", "mx_pool_noaug", "mx_pool_max"],
+    "multiscale": ["mx_k9k17", "mx_k3k9k17", "mx_pool", "mx_pool_rank", "mx_all", "mx_k9k17_aug5"],
+    "convonly": ["convonly2", "convonly2_dil2", "convonly2_gate", "hybrid1", "convonly3_d16"],
+    "conv9b": ["conv9_dil2", "conv9_stack2", "conv9_gate", "conv9_aug3", "conv9_ema"],
 
 
 }
 
 
-def do_calibrate(seeds: list[int]) -> None:
-    widths = [8, 12, 16, 24]   # the only monotone segment: d>=32 is flat, d96 overfits
+def do_calibrate(seeds: list[int], family: str = "plain", widths: list[int] | None = None) -> None:
+    widths_was_subset = widths is not None
+    if widths is None:
+        widths = [8, 12, 16, 24, 32]
+        if family != "plain":
+            widths += [40, 56]      # long ladder: needed for a strict lower bound on R
+    # ladder keeps the *plain* recipe so the reference rung matches conv9_base;
+    # aug/ema are ideas in their own right, not part of the ladder
+    if family == "conv9":
+        extra = {"conv_mixer": 9}
+    elif family == "convbest":      # ladder on the winning recipe
+        extra = {"conv_mixer": 9, "aug_shift": 3, "ema": 0.99}
+    else:
+        extra = {}
     rows = []
     for d in widths:
-        cfg = {"d_model": d, "n_layers": 2, "n_heads": 4, "mlp_ratio": 4.0, "tag": "calibration"}
-        rec = run_idea(f"calib_d{d}", cfg, seeds, note="reference family for L(P)",
+        cfg = {"d_model": d, "n_layers": 2, "n_heads": 4, "mlp_ratio": 4.0,
+               "tag": "calibration", "family": family, **extra}
+        name = f"calib_d{d}" if family == "plain" else f"calib_{family}_d{d}"
+        rec = run_idea(name, cfg, seeds, note=f"reference family for L(P), family={family}",
                        journal=JOURNAL)
+        rec["n_seeds"] = len(seeds)
         rows.append({"d_model": d, "P_core": rec["P_core"], "loss": rec["test_loss_mean"],
-                     "loss_std": rec["test_loss_std"]})
+                     "loss_std": rec["test_loss_std"], "n_seeds": len(seeds)})
         print(summarise(rec), flush=True)
     CALIB.parent.mkdir(parents=True, exist_ok=True)
-    CALIB.write_text(json.dumps({"points": rows, "seeds": seeds}, indent=2))
-    print("wrote", CALIB)
+    if family == "plain":
+        out = CALIB
+    elif family in ("conv9", "convbest"):
+        out = CALIB.with_name(f"calibration_{family}.json")
+    else:
+        out = CALIB.with_name(f"calibration_{family}.json")
+    if widths_was_subset and out.exists():
+        old = json.loads(out.read_text())
+        by_d = {int(p["d_model"]): p for p in old.get("points", [])}
+        for p in rows:
+            by_d[int(p["d_model"])] = p
+        rows = [by_d[d] for d in sorted(by_d)]
+        old_seeds = set(old.get("seeds", []))
+        seeds_all = sorted(old_seeds | set(seeds)) if old_seeds != set(seeds) else seeds
+    else:
+        seeds_all = seeds
+    out.write_text(json.dumps({"points": rows, "seeds": seeds_all, "family": family}, indent=2))
+    print("wrote", out)
 
 
 def do_run(names: list[str], seeds: list[int]) -> None:
@@ -165,6 +358,7 @@ def do_run(names: list[str], seeds: list[int]) -> None:
             else:
                 cfg[k] = v
         cfg["tag"] = "idea"
+        cfg["family"] = "conv9" if cfg.get("conv_mixer") else "plain"
         note = f"{hyp} | expected: {expect}"
         rec = run_idea(name, cfg, seeds, note=note, budget=budget, journal=JOURNAL)
         print(summarise(rec), flush=True)
@@ -176,6 +370,7 @@ def main() -> None:
     ap.add_argument("names", nargs="*")
     ap.add_argument("--seeds", default="0,1,2")
     ap.add_argument("--calib-seeds", default="0,1")
+    ap.add_argument("--widths", default="")
     args = ap.parse_args()
     seeds = [int(s) for s in args.seeds.split(",")]
 
@@ -184,7 +379,9 @@ def main() -> None:
             print(f"{k:20s} {hyp}\n{'':20s} -> {exp}")
         return
     if args.cmd == "calibrate":
-        do_calibrate([int(s) for s in args.calib_seeds.split(",")])
+        fam = args.names[0] if (args.names and args.names[0] in ("conv9", "convbest")) else "plain"
+        wid = [int(w) for w in args.widths.split(",")] if args.widths else None
+        do_calibrate([int(s) for s in args.calib_seeds.split(",")], family=fam, widths=wid)
         return
     if args.cmd == "preset":
         for p in args.names or list(PRESETS):

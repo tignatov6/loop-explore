@@ -33,23 +33,64 @@ class Attn(nn.Module):
     """MHA / MQA / GQA, optional QK-norm and an optional parallel depthwise conv."""
 
     def __init__(self, d: int, heads: int, kv_heads: int = 0, qk_norm: bool = False,
-                 conv_mixer: int = 0, norm: str = "ln"):
+                 conv_mixer: int = 0, norm: str = "ln", conv_dil: int = 1,
+                 conv_layers: int = 1, conv_gate: bool = False, conv_only: bool = False,
+                 conv_ks: str = "", pool_mix: int = 0):
         super().__init__()
         assert d % heads == 0
+        assert (not conv_only) or conv_mixer, "conv_only needs a conv kernel"
         self.h, self.dk = heads, d // heads
         self.kvh = kv_heads or heads
-        self.q = nn.Linear(d, d, bias=False)
-        self.kv = nn.Linear(d, 2 * self.kvh * self.dk, bias=False)
-        self.proj = nn.Linear(d, d, bias=False)
+        self.conv_only = conv_only
+        if conv_only:
+            # attention-free mixer: depthwise conv (local) + pointwise (channel)
+            self.q = self.kv = None
+            self.proj = nn.Linear(d, d, bias=False)
+        else:
+            self.q = nn.Linear(d, d, bias=False)
+            self.kv = nn.Linear(d, 2 * self.kvh * self.dk, bias=False)
+            self.proj = nn.Linear(d, d, bias=False)
         self.qk_norm = qk_norm
         if qk_norm:
             self.qn, self.kn = make_norm(self.dk, norm), make_norm(self.dk, norm)
-        self.conv = None
-        if conv_mixer:
-            self.conv = nn.Conv1d(d, d, kernel_size=conv_mixer, padding=conv_mixer // 2, groups=d)
+        self.convs = None
+        self.conv_gate = None
+        self.pool_mix = None
+        if conv_mixer and conv_ks:
+            # multiscale bank: one depthwise conv per kernel size, outputs summed
+            self.convs = nn.ModuleList([
+                nn.Conv1d(d, d, kernel_size=int(k), groups=d,
+                          padding=conv_dil * (int(k) // 2), dilation=conv_dil)
+                for k in conv_ks.split(",")
+            ])
+            if conv_gate:
+                self.conv_gate = nn.Conv1d(d, d, kernel_size=1, groups=d)
+        elif conv_mixer:
+            self.convs = nn.ModuleList([
+                nn.Conv1d(d, d, kernel_size=conv_mixer, groups=d,
+                          padding=conv_dil * (conv_mixer // 2), dilation=conv_dil)
+                for _ in range(conv_layers)
+            ])
+            if conv_gate:
+                self.conv_gate = nn.Conv1d(d, d, kernel_size=1, groups=d)
+        if pool_mix:
+            # cheap global mixing: broadcast the token mean (rank-`pool_mix` gain)
+            self.pool_mix = nn.Linear(d, d, bias=False) if pool_mix > 1 else nn.Parameter(torch.zeros(d))
 
     def forward(self, x):
         B, T, D = x.shape
+        if self.conv_only:
+            h = x.transpose(1, 2)
+            acc = self.convs[0](h)
+            for c in self.convs[1:]:
+                acc = acc + c(h)
+            if self.conv_gate is not None:
+                acc = acc * torch.sigmoid(self.conv_gate(h))
+            if self.pool_mix is not None:
+                g = h.mean(-1)
+                g = g @ self.pool_mix.weight.T if self.pool_mix.__class__ is nn.Linear else g * self.pool_mix
+                acc = acc + g.unsqueeze(-1)
+            return self.proj(acc.transpose(1, 2))
         q = self.q(x).view(B, T, self.h, self.dk).transpose(1, 2)
         k, v = self.kv(x).chunk(2, dim=-1)
         k = k.view(B, T, self.kvh, self.dk).transpose(1, 2)
@@ -61,8 +102,18 @@ class Attn(nn.Module):
             k, v = k.repeat_interleave(rep, dim=1), v.repeat_interleave(rep, dim=1)
         out = F.scaled_dot_product_attention(q, k, v, is_causal=False)
         out = self.proj(out.transpose(1, 2).reshape(B, T, D))
-        if self.conv is not None:                   # local mixing alongside global
-            out = out + self.conv(x.transpose(1, 2)).transpose(1, 2)
+        if self.convs is not None:                  # local mixing alongside global
+            h = x.transpose(1, 2)
+            acc = self.convs[0](h)
+            for c in self.convs[1:]:
+                acc = acc + c(h)
+            if self.conv_gate is not None:
+                acc = acc * torch.sigmoid(self.conv_gate(h))
+            if self.pool_mix is not None:
+                g = h.mean(-1)
+                g = g @ self.pool_mix.weight.T if self.pool_mix.__class__ is nn.Linear else g * self.pool_mix
+                acc = acc + g.unsqueeze(-1)
+            out = out + acc.transpose(1, 2)
         return out
 
 
@@ -98,11 +149,13 @@ class MLP(nn.Module):
 class Block(nn.Module):
     def __init__(self, d, heads, mlp_ratio=4.0, ln_mode="pre", qk_norm=False,
                  mlp_type="gelu", layer_scale=False, kv_heads=0, conv_mixer=0,
-                 norm="ln", zero_init=False):
+                 norm="ln", zero_init=False, conv_dil=1, conv_layers=1, conv_gate=False,
+                 conv_only=False, conv_ks="", pool_mix=0):
         super().__init__()
         self.ln_mode = ln_mode
         self.ln1 = make_norm(d, norm)
-        self.attn = Attn(d, heads, kv_heads, qk_norm, conv_mixer, norm)
+        self.attn = Attn(d, heads, kv_heads, qk_norm, conv_mixer, norm,
+                         conv_dil, conv_layers, conv_gate, conv_only, conv_ks, pool_mix)
         self.ln2 = make_norm(d, norm)
         self.mlp = MLP(d, mlp_ratio, mlp_type)
         self.post_ln = make_norm(d, norm) if ln_mode == "post" else None
@@ -137,6 +190,8 @@ class TinyCls(nn.Module):
         qk_norm: bool = False, mlp_type: str = "gelu", layer_scale: bool = False,
         loop: str = "none", n_cycles: int = 1, pool: str = "mean",
         norm: str = "ln", kv_heads: int = 0, conv_mixer: int = 0,
+        conv_dil: int = 1, conv_layers: int = 1, conv_gate: bool = False,
+        conv_only: int = 0, conv_ks: str = "", pool_mix: int = 0,
         patch: int = 1, share_blocks: bool = False, zero_init: bool = False,
     ):
         super().__init__()
@@ -161,11 +216,18 @@ class TinyCls(nn.Module):
 
         blk_kw = dict(heads=n_heads, mlp_ratio=mlp_ratio, ln_mode=ln_mode, qk_norm=qk_norm,
                       mlp_type=mlp_type, layer_scale=layer_scale, kv_heads=kv_heads,
-                      conv_mixer=conv_mixer, norm=norm, zero_init=zero_init)
+                      conv_mixer=conv_mixer, norm=norm, zero_init=zero_init,
+                      conv_dil=conv_dil, conv_layers=conv_layers, conv_gate=conv_gate,
+                      conv_ks=conv_ks, pool_mix=pool_mix)
         if share_blocks:
             self.blocks = nn.ModuleList([Block(d_model, **blk_kw)])   # one block, reused
         else:
-            self.blocks = nn.ModuleList([Block(d_model, **blk_kw) for _ in range(n_layers)])
+            self.blocks = nn.ModuleList([
+                Block(d_model, **{**blk_kw,
+                                  "conv_only": conv_only > 0 and i >= n_layers - conv_only})
+                for i in range(n_layers)
+            ])
+            self.depth = n_layers
         self.ln_f = make_norm(d_model, norm)
         self.head = nn.Linear(d_model, n_classes, bias=True)
         if pool == "attn":
