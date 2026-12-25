@@ -2,49 +2,79 @@
 
 Every switch is a candidate idea from the journal: the point is to change *how*
 the parameters are spent while keeping the budget, data and schedule fixed.
+Architectural families covered: normalisation, token mixing (attention / conv),
+patchification, attention head sharing, cross-layer weight sharing, residual
+initialisation, pooling and MLP activation.
 """
 from __future__ import annotations
-
-import math
 
 import torch
 import torch.nn.functional as F
 from torch import nn
 
 
+class RMSNorm(nn.Module):
+    """LayerNorm without mean subtraction and without bias: d params instead of 2d."""
+
+    def __init__(self, d: int, eps: float = 1e-6):
+        super().__init__()
+        self.w = nn.Parameter(torch.ones(d))
+        self.eps = eps
+
+    def forward(self, x):
+        return self.w * x * torch.rsqrt(x.pow(2).mean(-1, keepdim=True) + self.eps)
+
+
+def make_norm(d: int, kind: str) -> nn.Module:
+    return RMSNorm(d) if kind == "rms" else nn.LayerNorm(d)
+
+
 class Attn(nn.Module):
-    def __init__(self, d: int, heads: int, qk_norm: bool = False):
+    """MHA / MQA / GQA, optional QK-norm and an optional parallel depthwise conv."""
+
+    def __init__(self, d: int, heads: int, kv_heads: int = 0, qk_norm: bool = False,
+                 conv_mixer: int = 0, norm: str = "ln"):
         super().__init__()
         assert d % heads == 0
         self.h, self.dk = heads, d // heads
-        self.qkv = nn.Linear(d, 3 * d, bias=False)
+        self.kvh = kv_heads or heads
+        self.q = nn.Linear(d, d, bias=False)
+        self.kv = nn.Linear(d, 2 * self.kvh * self.dk, bias=False)
         self.proj = nn.Linear(d, d, bias=False)
         self.qk_norm = qk_norm
         if qk_norm:
-            self.qn = nn.LayerNorm(self.dk)
-            self.kn = nn.LayerNorm(self.dk)
+            self.qn, self.kn = make_norm(self.dk, norm), make_norm(self.dk, norm)
+        self.conv = None
+        if conv_mixer:
+            self.conv = nn.Conv1d(d, d, kernel_size=conv_mixer, padding=conv_mixer // 2, groups=d)
 
     def forward(self, x):
         B, T, D = x.shape
-        q, k, v = self.qkv(x).chunk(3, dim=-1)
-        q = q.view(B, T, self.h, self.dk).transpose(1, 2)
-        k = k.view(B, T, self.h, self.dk).transpose(1, 2)
-        v = v.view(B, T, self.h, self.dk).transpose(1, 2)
+        q = self.q(x).view(B, T, self.h, self.dk).transpose(1, 2)
+        k, v = self.kv(x).chunk(2, dim=-1)
+        k = k.view(B, T, self.kvh, self.dk).transpose(1, 2)
+        v = v.view(B, T, self.kvh, self.dk).transpose(1, 2)
         if self.qk_norm:
             q, k = self.qn(q), self.kn(k)
+        if self.kvh != self.h:                      # broadcast shared K/V heads
+            rep = self.h // self.kvh
+            k, v = k.repeat_interleave(rep, dim=1), v.repeat_interleave(rep, dim=1)
         out = F.scaled_dot_product_attention(q, k, v, is_causal=False)
-        return self.proj(out.transpose(1, 2).reshape(B, T, D))
+        out = self.proj(out.transpose(1, 2).reshape(B, T, D))
+        if self.conv is not None:                   # local mixing alongside global
+            out = out + self.conv(x.transpose(1, 2)).transpose(1, 2)
+        return out
 
 
 class MLP(nn.Module):
-    """gelu | swiglu (same param count) | lowrank (bottleneck, fewer params)."""
+    """gelu | swiglu (params matched) | relu2 (Primer) | lowrank."""
 
     def __init__(self, d: int, ratio: float = 4.0, kind: str = "gelu"):
         super().__init__()
         hidden = max(8, int(d * ratio))
         self.kind = kind
         if kind == "swiglu":
-            hidden = max(8, int(hidden * 2 / 3))       # keep params ≈ equal to gelu
+            hidden = max(8, int(hidden * 2 / 3))
             self.fc = nn.Linear(d, 2 * hidden, bias=False)
             self.proj = nn.Linear(hidden, d, bias=False)
         elif kind == "lowrank":
@@ -59,25 +89,31 @@ class MLP(nn.Module):
         if self.kind == "swiglu":
             a, b = self.fc(x).chunk(2, dim=-1)
             return self.proj(F.silu(a) * b)
-        return self.proj(F.gelu(self.fc(x)))
+        h = self.fc(x)
+        if self.kind == "relu2":
+            return self.proj(F.relu(h) ** 2)
+        return self.proj(F.gelu(h))
 
 
 class Block(nn.Module):
     def __init__(self, d, heads, mlp_ratio=4.0, ln_mode="pre", qk_norm=False,
-                 mlp_type="gelu", layer_scale=False):
+                 mlp_type="gelu", layer_scale=False, kv_heads=0, conv_mixer=0,
+                 norm="ln", zero_init=False):
         super().__init__()
         self.ln_mode = ln_mode
-        self.ln1 = nn.LayerNorm(d)
-        self.attn = Attn(d, heads, qk_norm)
-        self.ln2 = nn.LayerNorm(d)
+        self.ln1 = make_norm(d, norm)
+        self.attn = Attn(d, heads, kv_heads, qk_norm, conv_mixer, norm)
+        self.ln2 = make_norm(d, norm)
         self.mlp = MLP(d, mlp_ratio, mlp_type)
-        self.post_ln = nn.LayerNorm(d) if ln_mode == "post" else None
+        self.post_ln = make_norm(d, norm) if ln_mode == "post" else None
         self.ls1 = nn.Parameter(torch.full((d,), 1e-2)) if layer_scale else None
         self.ls2 = nn.Parameter(torch.full((d,), 1e-2)) if layer_scale else None
+        if zero_init:                      # "skip-init": branches start at zero
+            nn.init.zeros_(self.attn.proj.weight)
+            nn.init.zeros_(self.mlp.proj.weight)
 
     def _mix(self, x, fn, ln, ls):
-        h = ln(x)
-        out = fn(h)
+        out = fn(ln(x))
         if ls is not None:
             out = out * ls
         return x + out
@@ -85,11 +121,9 @@ class Block(nn.Module):
     def forward(self, x):
         if self.ln_mode == "post":
             x = self.post_ln(x + self.attn(self.ln1(x)))
-            x = self.post_ln(x + self.mlp(self.ln2(x)))
-            return x
+            return self.post_ln(x + self.mlp(self.ln2(x)))
         x = self._mix(x, self.attn, self.ln1, self.ls1)
-        x = self._mix(x, self.mlp, self.ln2, self.ls2)
-        return x
+        return self._mix(x, self.mlp, self.ln2, self.ls2)
 
     def mlp_only(self, x):
         return self._mix(x, self.mlp, self.ln2, self.ls2)
@@ -102,20 +136,40 @@ class TinyCls(nn.Module):
         mlp_ratio: float = 4.0, ln_mode: str = "pre", factorized_emb: int = 0,
         qk_norm: bool = False, mlp_type: str = "gelu", layer_scale: bool = False,
         loop: str = "none", n_cycles: int = 1, pool: str = "mean",
-        tied_pos: bool = True,
+        norm: str = "ln", kv_heads: int = 0, conv_mixer: int = 0,
+        patch: int = 1, share_blocks: bool = False, zero_init: bool = False,
     ):
         super().__init__()
         self.loop, self.n_cycles, self.pool = loop, n_cycles, pool
+        self.patch = patch
+        self.depth = n_layers
+        self.share = share_blocks
+
         d_emb = factorized_emb or d_model
         self.tok = nn.Embedding(vocab, d_emb)
-        self.emb_proj = nn.Identity() if d_emb == d_model else nn.Linear(d_emb, d_model, bias=False)
-        self.pos = nn.Embedding(seq_len, d_model)
-        self.blocks = nn.ModuleList([
-            Block(d_model, n_heads, mlp_ratio, ln_mode, qk_norm, mlp_type, layer_scale)
-            for _ in range(n_layers)
-        ])
-        self.ln_f = nn.LayerNorm(d_model)
+        if patch > 1:
+            # patchify: stride-`patch` conv over the embedded sequence
+            assert seq_len % patch == 0
+            self.patcher = nn.Conv1d(d_emb, d_model, kernel_size=patch, stride=patch)
+            self.emb_proj = nn.Identity()
+            t_out = seq_len // patch
+        else:
+            self.patcher = None
+            self.emb_proj = nn.Identity() if d_emb == d_model else nn.Linear(d_emb, d_model, bias=False)
+            t_out = seq_len
+        self.pos = nn.Embedding(t_out, d_model)
+
+        blk_kw = dict(heads=n_heads, mlp_ratio=mlp_ratio, ln_mode=ln_mode, qk_norm=qk_norm,
+                      mlp_type=mlp_type, layer_scale=layer_scale, kv_heads=kv_heads,
+                      conv_mixer=conv_mixer, norm=norm, zero_init=zero_init)
+        if share_blocks:
+            self.blocks = nn.ModuleList([Block(d_model, **blk_kw)])   # one block, reused
+        else:
+            self.blocks = nn.ModuleList([Block(d_model, **blk_kw) for _ in range(n_layers)])
+        self.ln_f = make_norm(d_model, norm)
         self.head = nn.Linear(d_model, n_classes, bias=True)
+        if pool == "attn":
+            self.pool_q = nn.Parameter(torch.zeros(d_model))
         self.d_model, self.n_layers = d_model, n_layers
         self._init()
 
@@ -127,16 +181,26 @@ class TinyCls(nn.Module):
                     nn.init.zeros_(m.bias)
             elif isinstance(m, nn.Embedding):
                 nn.init.normal_(m.weight, std=0.02)
+            elif isinstance(m, nn.Conv1d):
+                nn.init.normal_(m.weight, std=0.02)
+                if m.bias is not None:
+                    nn.init.zeros_(m.bias)
 
-    def core_blocks(self):
-        if self.loop == "middle":
-            return self.blocks[:-1], self.blocks[-1:]
-        return self.blocks, []
+    def _embed(self, idx):
+        x = self.tok(idx)
+        if self.patcher is not None:
+            x = self.patcher(x.transpose(1, 2)).transpose(1, 2)
+        else:
+            x = self.emb_proj(x)
+        return x + self.pos(torch.arange(x.shape[1], device=idx.device))[None]
 
     def forward(self, idx):
-        B, T = idx.shape
-        x = self.emb_proj(self.tok(idx)) + self.pos(torch.arange(T, device=idx.device))[None]
-        prelude, core = self.core_blocks()
+        x = self._embed(idx)
+        blocks = list(self.blocks) * (self.depth if self.share else 1)
+        if self.loop == "middle":
+            prelude, core = blocks[:-1], blocks[-1:]
+        else:
+            prelude, core = blocks, []
         for b in prelude:
             x = b(x)
         for _ in range(self.n_cycles if self.loop != "none" else 1):
@@ -144,26 +208,32 @@ class TinyCls(nn.Module):
                 x = b(x)
         if self.loop == "mlp_only":
             for _ in range(max(0, self.n_cycles - 1)):
-                for b in self.blocks:
+                for b in blocks:
                     x = b.mlp_only(x)
         h = self.ln_f(x)
-        pooled = h.mean(dim=1) if self.pool == "mean" else h[:, -1]
+        if self.pool == "mean":
+            pooled = h.mean(dim=1)
+        elif self.pool == "last":
+            pooled = h[:, -1]
+        else:                                   # attention pooling
+            w = torch.softmax((h * self.pool_q).sum(-1) / (self.d_model ** 0.5), dim=1)
+            pooled = (h * w.unsqueeze(-1)).sum(1)
         return self.head(pooled)
 
     # ---- accounting ---- #
     def param_counts(self) -> dict:
-        block_ids = {id(p) for b in self.blocks for p in b.parameters()}
         core = sum(p.numel() for b in self.blocks for p in b.parameters())
         total = sum(p.numel() for p in self.parameters())
         return {"P_core": core, "P_all": total, "P_other": total - core}
 
     def flops_step(self, batch: int, seq_len: int) -> float:
         pc = self.param_counts()["P_core"]
-        passes = self.n_layers
+        passes = self.depth
         if self.loop == "middle":
-            passes = self.n_layers + (self.n_cycles - 1)
+            passes = self.depth + (self.n_cycles - 1)
         elif self.loop == "mlp_only":
-            passes = self.n_layers * self.n_cycles
-        lin = 6.0 * batch * seq_len * (pc / max(1, self.n_layers)) * passes
-        attn = 4.0 * batch * seq_len * seq_len * self.d_model * self.n_layers
+            passes = self.depth * self.n_cycles
+        t = seq_len // self.patch
+        lin = 6.0 * batch * t * (pc / max(1, self.depth)) * passes
+        attn = 4.0 * batch * t * t * self.d_model * passes
         return lin + attn

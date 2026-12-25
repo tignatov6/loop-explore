@@ -27,7 +27,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 JOURNAL = ROOT / "runs" / "journal.jsonl"
-INFLATION_TARGET = 1.8          # the "80% better" target: R=1.8
+INFLATION_TARGET = 2.5          # the "150% better" target: R=2.5
 
 
 def _fit_local(P: np.ndarray, L: np.ndarray) -> dict:
@@ -46,7 +46,7 @@ def _fit_local(P: np.ndarray, L: np.ndarray) -> dict:
         "P_range": [float(P.min()), float(P.max())],
         "L_range": [float(L.min()), float(L.max())],
         "points": [{"P": float(p), "L": float(l)} for p, l in zip(P, L)],
-        "deltaL_for_80pct": abs(s) * math.log(INFLATION_TARGET),
+        "deltaL_for_target": abs(s) * math.log(INFLATION_TARGET),
     }
 
 
@@ -144,6 +144,13 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
             rec["flag"] = "flat_slope"
         if not (fit["P_range"][0] * 0.98 <= r["P_core"] <= fit["P_range"][1] * 1.02):
             rec["flag"] = (rec["flag"] + " extrapolated").strip()
+        # a model that beats every plain model in the calibration family is
+        # outside the fitted law: R is not identifiable, report percentages only
+        if med < fit["L_range"][0]:
+            rec["flag"] = (rec["flag"] + " beyond_calibration").strip()
+            rec["R_identifiable"] = False
+        else:
+            rec["R_identifiable"] = True
 
         ps = paired_stats(r["runs"]) if (r["idea"] != "baseline") else {}
         rec.update(ps)
@@ -158,7 +165,14 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                                       float(math.exp((hi - dP) / abs(fit["s"])))]
         if base_med is not None:
             rec["delta_vs_base"] = float(base_med - med)
-            ce_ok = (base_ce is None) or (r["CE_eff"] >= 0.8 * base_ce)
+            rec["loss_improve_pct"] = float((base_med - med) / base_med * 100)
+            base_acc = _median([x["test_acc"] for r0 in base for x in r0["runs"]]) if base else None
+            rec["acc_improve_pp"] = float((rec["acc_med"] - base_acc) * 100) if base_acc else None
+            # compute cost is reported as its own flag; it must not silently
+            # cancel a parameter-efficiency win (parameter reuse is the whole
+            # point of the track) - the reader weighs quality vs cost
+            rec["cost_ok"] = (base_ce is None) or (r["CE_eff"] >= 0.8 * base_ce)
+            rec["cost_flag"] = "" if rec["cost_ok"] else "costly"
             unstable = rec["loss_std_seed"] > 3 * noise
             if med > 2.0:                      # ~chance level: broken implementation
                 rec["decision"] = "invalid"
@@ -169,10 +183,8 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                 rec["decision"] = "baseline"
             elif r.get("d_paired_ci"):
                 lo_ci, hi_ci = r["d_paired_ci"]
-                if lo_ci > 0 and ce_ok:
+                if lo_ci > 0:
                     rec["decision"] = "accepted"
-                elif lo_ci > 0 and not ce_ok:
-                    rec["decision"] = "rejected_cost"
                 elif hi_ci < 0:
                     rec["decision"] = "rejected"
                 else:
@@ -180,7 +192,7 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
             elif unstable and not r["idea"].startswith("calib_"):
                 rec["decision"] = "unstable"
                 rec["flag"] = (rec["flag"] + " unstable").strip()
-            elif rec["surplus"] > noise and ce_ok and rec["R"]:
+            elif rec["surplus"] > noise and rec["R"]:
                 rec["decision"] = "accepted"
             elif rec["surplus"] > noise and not ce_ok:
                 rec["decision"] = "rejected_cost"
@@ -204,6 +216,12 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         "baseline_ce_eff": base_ce,
         "records": out,
         "best": by_R[0]["idea"] if by_R else (ideas[0]["idea"] if ideas else None),
+        "best_loss_idea": (min(ideas, key=lambda r: r["loss_med"])["idea"] if ideas else None),
+        "best_loss_pct": (min(ideas, key=lambda r: r["loss_med"]).get("loss_improve_pct") if ideas else None),
+        "best_identifiable_R": next((r["R_paired"] for r in by_R
+                                     if r.get("R_identifiable") and r.get("R_paired")), None),
+        "best_identifiable_idea": next((r["idea"] for r in by_R
+                                        if r.get("R_identifiable") and r.get("R_paired")), None),
         "best_R": (by_R[0].get("R_paired") or by_R[0].get("R")) if by_R else None,
         "target_R": INFLATION_TARGET,
         "n_ideas": len(ideas),
@@ -218,7 +236,7 @@ def main() -> None:
     fit = m.get("fit") or {}
     print(f"records {len(m['records'])} | slope {fit.get('s', 0):.4f} nat/lnP "
           f"R2 {fit.get('r2', 0):.3f} resid {fit.get('residual_std', 0):.4f} | "
-          f"noise {m.get('noise_floor', 0):.4f} | ΔL для R=1.8: {fit.get('deltaL_for_80pct', 0):.4f}")
+          f"noise {m.get('noise_floor', 0):.4f} | ΔL для R={INFLATION_TARGET}: {fit.get('deltaL_for_target', 0):.4f}")
     for r in sorted(m["records"], key=lambda r: r["loss_med"]):
         R = f"{r['R']:.2f}" if r.get("R") else "  - "
         pp = f"{r['d_paired']:+.4f}" if r.get("d_paired") is not None else "   -   "

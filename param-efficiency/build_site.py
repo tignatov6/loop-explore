@@ -71,7 +71,7 @@ svg text {{ fill:var(--txt); }}
 
 <h2>Прогресс: лучший лосс по номеру эксперимента</h2>
 <p class="note">Точки — эксперименты в хронологическом порядке; ступенчатая линия — лучший результат на
-данный момент; подписи — моменты, где лучший результат улучшился (Δ к базовой линии, в натах).</p>
+данный момент; подписи — моменты улучшения, в процентах к базовой линии по лоссу.</p>
 <div class="panel"><div id="chart"></div></div>
 
 <h2>Таблица лидеров</h2>
@@ -110,15 +110,23 @@ const decisions = {{"accepted":["ok","accepted"],"rejected":["no","rejected"],
 // ---------- cards ----------
 const ideas = M.records.filter(r => !r.idea.startsWith("calib_"));
 const accepted = ideas.filter(r => r.decision === "accepted").length;
-const bestR = ideas.filter(r => r.R).sort((a,b)=>b.R-a.R)[0];
+const withR = ideas.filter(r => r.R_paired);
+const bestR = withR.sort((a,b)=>b.R_paired-a.R_paired)[0];
+const pct = (R) => (R === null || R === undefined || Number.isNaN(R)) ? "—"
+      : ((R - 1) * 100);
+const savedPct = (R) => (R === null || R === undefined || Number.isNaN(R)) ? "—"
+      : (1 - 1 / R) * 100;
+const cardPct = (v) => v === "—" ? "—" : (v >= 0 ? "+" : "") + v.toFixed(0) + "%";
 const cards = [
   ["экспериментов", ideas.length, "идей в журнале"],
-  ["лучший R", bestR ? fmt(bestR.R,2) : "—", bestR ? bestR.idea : ""],
-  ["принято", accepted, "Δ выше планки шума"],
-  ["планка шума", fmt(M.noise_floor,4), "нат (разброс по сидам, базовая линия)"],
+  ["лучший эффект", M.best_loss_pct ? (M.best_loss_pct>0?"−":"+") + Math.abs(M.best_loss_pct).toFixed(0) + "% лосса" : "—",
+   M.best_loss_idea || ""],
+  ["эффективность (измеримая)", M.best_identifiable_R ? "+" + ((M.best_identifiable_R-1)*100).toFixed(0) + "%" : "—",
+   M.best_identifiable_idea || ""],
+  ["цель", "+150%", "эффективность параметров (R=2.5)"],
+  ["принято", accepted, "парный CI не накрывает 0"],
   ["базовый лосс", fmt(M.baseline_loss,4), "нат/пример, MNIST-1D test"],
-  ["цель R=1.8", M.fit ? fmt(M.fit.deltaL_for_80pct, 4) : "—", "нужный surplus ΔL, нат"],
-  ["остаток фита", M.fit ? fmt(M.fit.residual_std, 4) : "—", "качество калибровки, нат"],
+  ["нужно для цели", M.fit ? fmt(M.fit.deltaL_for_target, 4) : "—", "surplus ΔL, нат"],
 ];
 document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
   `<div class="card"><div class="k">${{k}}</div><div class="v num">${{v}}</div><div class="n">${{n}}</div></div>`).join("");
@@ -162,8 +170,9 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
     return `<line x1="${{sx(p.x)}}" y1="${{sy(p.y)}}" x2="${{sx(p.x)}}" y2="${{sy(p.y)+up-4}}" stroke="#3a4757"/>
       <text class="tick" x="${{sx(p.x)}}" y="${{sy(p.y)+up-8}}" text-anchor="middle" fill="#d7dde5">
         №${{p.x}} ${{p.r.idea}}</text>
+      const pctImp = base ? (base - p.y) / base * 100 : 0;
       <text class="tick" x="${{sx(p.x)}}" y="${{sy(p.y)+up+4}}" text-anchor="middle" fill="#8b96a5">
-        Δ${{d>=0?"+":""}}${{d.toFixed(4)}}</text>`;
+        ${{pctImp>=0?"+":""}}${{pctImp.toFixed(2)}}%</text>`;
   }}).join("");
 
   document.getElementById("chart").innerHTML = `<svg viewBox="0 0 ${{W}} ${{H}}" width="100%" height="${{H}}">
@@ -180,21 +189,30 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
 // ---------- leaderboard ----------
 (function() {{
   const rows = ideas.slice().sort((a,b) => (b.R_paired||0) - (a.R_paired||0));
-  const head = `<tr><th>идея</th><th>R (парный)</th><th>парный ΔL [95% CI]</th><th>R (незап.)</th>
-    <th>loss ±std</th><th>P_core</th><th>CE_eff</th><th>acc</th><th>решение</th><th>гипотеза / механизм</th></tr>`;
+  const head = `<tr><th>идея</th><th>Δ лосс</th><th>Δ accuracy</th><th>эффективность парам.</th>
+    <th>парный ΔL [95% CI]</th><th>loss ±std</th><th>P_core</th><th>CE_eff</th>
+    <th>решение</th><th>гипотеза / механизм</th></tr>`;
   const body = rows.map(r => {{
     const d = decisions[r.decision] || ["cal","—"];
     const rci = r.R_ci ? `<span class="note">[${{fmt(r.R_ci[0],2)}}–${{fmt(r.R_ci[1],2)}}]</span>` : "";
     const pci = r.d_paired_ci ? `${{r.d_paired>0?"+":""}}${{fmt(r.d_paired)}} [${{fmt(r.d_paired_ci[0],4)}}, ${{fmt(r.d_paired_ci[1],4)}}]` : "—";
+    const lp = r.loss_improve_pct, ap = r.acc_improve_pp;
+    const lossCell = lp === null || lp === undefined ? "—"
+      : `<b>${{lp>=0?"−":"+"}}${{Math.abs(lp).toFixed(0)}}%</b>`;
+    const accCell = ap === null || ap === undefined ? "—"
+      : `${{ap>=0?"+":""}}${{ap.toFixed(1)}} пп`;
+    const effCell = r.R_identifiable === false
+      ? `<span class="note">вне калибровки</span>`
+      : (r.R_paired ? `<b>${{pct(r.R_paired)>=0?"+":""}}${{pct(r.R_paired).toFixed(0)}}%</b>` : "—");
     return `<tr>
-      <td><b>${{r.idea}}</b><br><span class="note">${{r.flag}}</span></td>
-      <td class="num">${{fmt(r.R_paired,2)}}</td>
+      <td><b>${{r.idea}}</b><br><span class="note">${{r.flag}} ${{r.cost_flag||""}}</span></td>
+      <td class="num">${{lossCell}}</td>
+      <td class="num">${{accCell}}</td>
+      <td class="num">${{effCell}}</td>
       <td class="num">${{pci}}</td>
-      <td class="num">${{fmt(r.R,2)}}<br>${{rci}}</td>
       <td class="num">${{fmt(r.loss_med)}} ± ${{fmt(r.loss_std_seed)}}</td>
       <td class="num">${{r.P_core}}</td>
       <td class="num">${{fmt(r.CE_eff,1)}}</td>
-      <td class="num">${{(r.acc_med*100).toFixed(1)}}%</td>
       <td><span class="tag ${{d[0]}}">${{d[1]}}</span></td>
       <td class="note">${{r.note||""}}</td></tr>`;
   }}).join("");
@@ -209,6 +227,9 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
   const rows = pts.map(r => `<tr><td>${{r.idea}}</td><td class="num">${{r.P_core}}</td>
      <td class="num">${{fmt(r.test_loss_mean)}}</td><td class="num">${{fmt(r.test_loss_std)}}</td></tr>`).join("");
   document.getElementById("calib").innerHTML = `
+    <p class="note">Каждая идея, обогнавшая <b>все</b> обычные модели калибровки, помечается
+    «вне калибровки»: в этой точке `R` не идентифицируем, поэтому показываются только проценты
+    (Δ лосса и Δ accuracy).</p>
     <p class="note">Локальный фит: L(P) = <b>${{fmt(f.b,4)}}</b> + <b>${{fmt(f.s,4)}}</b> · ln P
     (наклон ${{fmt(f.s,4)}} нат на ln P), R² = ${{fmt(f.r2,3)}}, остаток = ${{fmt(f.residual_std,4)}} нат.
     Диапазон калибровки: ${{Math.round(f.P_range[0])}}…${{Math.round(f.P_range[1])}} параметров,
