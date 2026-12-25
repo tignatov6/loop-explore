@@ -53,16 +53,21 @@ def run_once(cfg: dict, seed: int, budget: dict | None = None) -> dict:
     task = (tok, lab)
     ema_decay = cfg.get("ema") or None
     model_cfg = {k: v for k, v in cfg.items()
-                 if not k.startswith("_") and k not in ("tag", "ema")}
+                 if not k.startswith("_") and k not in ("tag", "ema", "aug_shift")}
     model = TinyCls(vocab=meta["n_bins"], seq_len=meta["seq_len"], **model_cfg)
     counts = model.param_counts()
     opt = torch.optim.AdamW(model.parameters(), lr=b["lr"], weight_decay=b["wd"], betas=(0.9, 0.95))
     gen = Batches(tok["train"], lab["train"], b["batch"], seed=1234 + seed)
+    aug = int(cfg.get("aug_shift", 0) or 0)
 
     shadow = [p.detach().clone() for p in model.parameters()] if ema_decay else None
     t0 = time.perf_counter()
     model.train()
     for step, (xb, yb) in enumerate(gen.steps(b["steps"])):
+        if aug:
+            shift = torch.randint(-aug, aug + 1, (xb.shape[0],))
+            idx = (torch.arange(xb.shape[1])[None, :] - shift[:, None]) % xb.shape[1]
+            xb = torch.gather(xb, 1, idx)
         lr = lr_at(step, b["steps"], b["lr"], b["warmup"], b["min_lr_frac"])
         for g in opt.param_groups:
             g["lr"] = lr
@@ -74,8 +79,8 @@ def run_once(cfg: dict, seed: int, budget: dict | None = None) -> dict:
         opt.step()
         if ema_decay:
             with torch.no_grad():
-                for p_, s_ in zip(shadow, model.parameters()):
-                    s_.mul_(ema_decay).add_(p_, alpha=1 - ema_decay)
+                for sh, prm in zip(shadow, model.parameters()):   # shadow <- live
+                    sh.mul_(ema_decay).add_(prm, alpha=1.0 - ema_decay)
     wall = time.perf_counter() - t0
     if ema_decay:                       # evaluate the averaged weights
         live = [p.detach().clone() for p in model.parameters()]

@@ -52,6 +52,23 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
                   "R>1 at identical params"),
     "ema099": ({"ema": 0.99}, "weight averaging removes optimisation noise, +0 params",
                "R>1 and, more importantly, a smaller seed std"),
+    "warmup300": ({"_budget": {"warmup": 300}}, "longer warmup: less early divergence",
+                  "lower seed std, small quality gain"),
+    "clip05": ({"_budget": {"grad_clip": 0.5}}, "tighter grad clipping",
+               "lower seed std if outliers come from a few big steps"),
+    "aug3": ({"aug_shift": 3}, "random circular shift of the signal (label-preserving)",
+             "R>1: regularisation is exactly what a 3.4k-sample regime lacks"),
+    "ema_aug3": ({"ema": 0.99, "aug_shift": 3}, "averaging + augmentation",
+                 "the two variance reducers should compound"),
+    "ema_mid2": ({"ema": 0.99, "loop": "middle", "n_cycles": 2},
+                 "loop gains re-tested under a stable optimiser (EMA removes the noise that hid them)",
+                 "R>1.4 if looping was real but masked by seed variance"),
+    "ema_mlp2": ({"ema": 0.99, "mlp_ratio": 2.0}, "the 9.4k-param model under EMA",
+                 "R>1.5 if the MLP reduction was real but masked by noise"),
+    "ema_swiglu": ({"ema": 0.99, "mlp_type": "swiglu"}, "gating re-tested under EMA",
+                   "R>1.2 if gating needed a stable optimiser to show up"),
+    "ema_depth3": ({"ema": 0.99, "n_layers": 3, "d_model": 20}, "depth-for-width under EMA",
+                   "R>1.2 if the depth/width verdict flips once noise is gone"),
     "lr5e4": ({"_budget": {"lr": 5e-4}}, "half the LR: less seed variance at equal capacity",
               "R>1 if 1e-3 is too hot for 3.4k samples"),
     "ema_lr5e4": ({"ema": 0.99, "_budget": {"lr": 5e-4}}, "both stability knobs together",
@@ -61,7 +78,7 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
 PRESETS = {
     "batch1": ["depth3_d20", "depth4_d16", "mlp2", "mlp2_depth3", "swiglu"],
     "batch2": ["qk_norm", "layer_scale", "fact_emb8", "loop_mid2", "pool_last"],
-    "batch3": ["ema099", "lr5e4", "ema_lr5e4"],
+    "batch3": ["ema099", "warmup300", "clip05", "aug3", "ema_aug3"],
 
 
 }

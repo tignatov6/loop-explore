@@ -98,6 +98,26 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
     base_med = _median([x["test_loss"] for r in base for x in r["runs"]]) if base else None
     base_ce = float(np.mean([r["CE_eff"] for r in base])) if base else None
 
+    # ---- paired reference: same seeds => same init and same data order ----
+    base_rec = next((r for r in recs if r["idea"] == "baseline"), None)
+    base_by_seed = {}
+    if base_rec:
+        for run in base_rec["runs"]:
+            base_by_seed[int(run["seed"])] = float(run["test_loss"])
+
+    def paired_stats(runs: list[dict]) -> dict:
+        """Mean paired difference vs baseline on the common seeds, plus a bootstrap CI."""
+        pairs = [(base_by_seed[int(r["seed"])], float(r["test_loss"]))
+                 for r in runs if int(r["seed"]) in base_by_seed]
+        if len(pairs) < 2:
+            return {}
+        d = np.array([b - a for b, a in pairs])          # >0 => idea better
+        rng = np.random.default_rng(0)
+        boot = [d[rng.integers(0, len(d), len(d))].mean() for _ in range(2000)]
+        return {"n_pairs": len(pairs), "d_paired": float(d.mean()),
+                "d_paired_ci": [float(np.percentile(boot, 2.5)), float(np.percentile(boot, 97.5))],
+                "d_paired_std": float(d.std(ddof=1)) if len(d) > 1 else 0.0}
+
     out = []
     for r in recs:
         losses = [x["test_loss"] for x in r["runs"]]
@@ -125,6 +145,17 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         if not (fit["P_range"][0] * 0.98 <= r["P_core"] <= fit["P_range"][1] * 1.02):
             rec["flag"] = (rec["flag"] + " extrapolated").strip()
 
+        ps = paired_stats(r["runs"]) if (r["idea"] != "baseline") else {}
+        rec.update(ps)
+        if ps:
+            # parameter-adjusted surplus measured on the paired axis
+            dP = fit["s"] * (math.log(r["P_core"]) - math.log(base_rec["P_core"]))
+            rec["surplus_paired"] = float(ps["d_paired"] - dP)
+            if abs(fit["s"]) > 0.02:
+                rec["R_paired"] = float(math.exp(rec["surplus_paired"] / abs(fit["s"])))
+                lo, hi = ps["d_paired_ci"]
+                rec["R_paired_ci"] = [float(math.exp((lo - dP) / abs(fit["s"]))),
+                                      float(math.exp((hi - dP) / abs(fit["s"])))]
         if base_med is not None:
             rec["delta_vs_base"] = float(base_med - med)
             ce_ok = (base_ce is None) or (r["CE_eff"] >= 0.8 * base_ce)
@@ -136,6 +167,16 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                 rec["decision"] = "calibration"
             elif r["idea"] == "baseline":
                 rec["decision"] = "baseline"
+            elif r.get("d_paired_ci"):
+                lo_ci, hi_ci = r["d_paired_ci"]
+                if lo_ci > 0 and ce_ok:
+                    rec["decision"] = "accepted"
+                elif lo_ci > 0 and not ce_ok:
+                    rec["decision"] = "rejected_cost"
+                elif hi_ci < 0:
+                    rec["decision"] = "rejected"
+                else:
+                    rec["decision"] = "within_noise"      # paired axis resolves it: no effect
             elif unstable and not r["idea"].startswith("calib_"):
                 rec["decision"] = "unstable"
                 rec["flag"] = (rec["flag"] + " unstable").strip()
@@ -154,7 +195,8 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
 
     ideas = [r for r in out if not r["idea"].startswith("calib_")]
     ideas.sort(key=lambda r: (r["loss_med"]))
-    by_R = sorted([r for r in ideas if r.get("R")], key=lambda r: -r["R"])
+    by_R = sorted([r for r in ideas if r.get("R_paired") or r.get("R")],
+                  key=lambda r: -(r.get("R_paired") or r.get("R")))
     return {
         "fit": fit,
         "noise_floor": noise,
@@ -162,7 +204,7 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         "baseline_ce_eff": base_ce,
         "records": out,
         "best": by_R[0]["idea"] if by_R else (ideas[0]["idea"] if ideas else None),
-        "best_R": by_R[0]["R"] if by_R else None,
+        "best_R": (by_R[0].get("R_paired") or by_R[0].get("R")) if by_R else None,
         "target_R": INFLATION_TARGET,
         "n_ideas": len(ideas),
         "generated": time.time(),
@@ -179,8 +221,12 @@ def main() -> None:
           f"noise {m.get('noise_floor', 0):.4f} | ΔL для R=1.8: {fit.get('deltaL_for_80pct', 0):.4f}")
     for r in sorted(m["records"], key=lambda r: r["loss_med"]):
         R = f"{r['R']:.2f}" if r.get("R") else "  - "
-        print(f"  {r['idea']:14s} loss {r['loss_med']:.4f} (σ {r['loss_std_seed']:.4f}) "
-              f"P {r['P_core']:6d} R {R} surplus {r['surplus']:+.4f} {r['decision']:12s} {r['flag']}")
+        pp = f"{r['d_paired']:+.4f}" if r.get("d_paired") is not None else "   -   "
+        ci = (f"[{r['d_paired_ci'][0]:+.4f},{r['d_paired_ci'][1]:+.4f}]"
+              if r.get("d_paired_ci") else "")
+        Rp = f"{r['R_paired']:.2f}" if r.get("R_paired") else " -  "
+        print(f"  {r['idea']:14s} loss {r['loss_med']:.4f} P {r['P_core']:6d} "
+              f"pairΔ {pp} {ci:20s} R_p {Rp} R {R} {r['decision']:12s} {r['flag']}")
 
 
 if __name__ == "__main__":

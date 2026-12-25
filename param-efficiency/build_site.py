@@ -92,8 +92,12 @@ svg text {{ fill:var(--txt); }}
 Вне диапазона калибровки R помечается как экстраполяция.</p>
 <p><b>CE_eff</b> = U / FLOP_step — параметрическая эффективность может покупаться вычислениями, поэтому
 идея принимается только если она не ухудшает CE_eff более чем на 20%.</p>
-<p><b>Планка шума</b> — максимальный разброс по сидам у базовой линии; улучшения меньше планки
-помечаются <span class="tag nn">within noise</span>.</p>
+<p><b>Парная метрика</b> — главный инструмент разрешения: одинаковые сиды означают одинаковую
+инициализацию и порядок данных, поэтому разность «идея − база» по сидам гасит шум оптимизации
+(σ≈0.025 → CI ≈ ±0.005). Решение принимается по 95% бутстрэп-CI этой разности, а не по
+независимым средним.</p>
+<p><b>Планка шума</b> — разброс по сидам на опорном размере; независимая (незапарная) оценка
+используется только если общих сидов нет.</p>
 </div>
 </div>
 <script>
@@ -175,21 +179,22 @@ document.getElementById("cards").innerHTML = cards.map(([k,v,n]) =>
 
 // ---------- leaderboard ----------
 (function() {{
-  const rows = ideas.slice().sort((a,b) => b.surplus - a.surplus);
-  const head = `<tr><th>идея</th><th>R</th><th>P_eff</th><th>loss ±std</th><th>Δ базе</th>
-    <th>acc</th><th>P_core</th><th>CE_eff</th><th>решение</th><th>гипотеза / механизм</th></tr>`;
+  const rows = ideas.slice().sort((a,b) => (b.R_paired||0) - (a.R_paired||0));
+  const head = `<tr><th>идея</th><th>R (парный)</th><th>парный ΔL [95% CI]</th><th>R (незап.)</th>
+    <th>loss ±std</th><th>P_core</th><th>CE_eff</th><th>acc</th><th>решение</th><th>гипотеза / механизм</th></tr>`;
   const body = rows.map(r => {{
     const d = decisions[r.decision] || ["cal","—"];
     const rci = r.R_ci ? `<span class="note">[${{fmt(r.R_ci[0],2)}}–${{fmt(r.R_ci[1],2)}}]</span>` : "";
+    const pci = r.d_paired_ci ? `${{r.d_paired>0?"+":""}}${{fmt(r.d_paired)}} [${{fmt(r.d_paired_ci[0],4)}}, ${{fmt(r.d_paired_ci[1],4)}}]` : "—";
     return `<tr>
       <td><b>${{r.idea}}</b><br><span class="note">${{r.flag}}</span></td>
+      <td class="num">${{fmt(r.R_paired,2)}}</td>
+      <td class="num">${{pci}}</td>
       <td class="num">${{fmt(r.R,2)}}<br>${{rci}}</td>
-      <td class="num">${{r.P_eff?Math.round(r.P_eff):"—"}}</td>
       <td class="num">${{fmt(r.loss_med)}} ± ${{fmt(r.loss_std_seed)}}</td>
-      <td class="num">${{r.delta_vs_base>0?"+":""}}${{fmt(r.delta_vs_base)}}</td>
-      <td class="num">${{(r.test_acc_mean*100).toFixed(1)}}%</td>
       <td class="num">${{r.P_core}}</td>
       <td class="num">${{fmt(r.CE_eff,1)}}</td>
+      <td class="num">${{(r.acc_med*100).toFixed(1)}}%</td>
       <td><span class="tag ${{d[0]}}">${{d[1]}}</span></td>
       <td class="note">${{r.note||""}}</td></tr>`;
   }}).join("");
