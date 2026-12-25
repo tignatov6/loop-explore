@@ -1,0 +1,10 @@
+configs/stageA/a_base_s42.yaml
+configs/stageA/a_base_s1234.yaml
+configs/stageA/a_base_s2024.yaml
+configs/stageA/a_base_long17_s42.yaml
+configs/stageA/a_mlp_n2_s42.yaml
+configs/stageA/a_mid_n4_s42.yaml
+configs/stageA/a_mid_n2.yaml
+configs/stageA/a_mid_manual.yaml
+configs/stageA/a_per_n2.yaml
+configs/stageA/a_mid_gate.yaml
