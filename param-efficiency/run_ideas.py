@@ -69,6 +69,13 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
                    "R>1.2 if gating needed a stable optimiser to show up"),
     "ema_depth3": ({"ema": 0.99, "n_layers": 3, "d_model": 20}, "depth-for-width under EMA",
                    "R>1.2 if the depth/width verdict flips once noise is gone"),
+    "ema_aug6": ({"ema": 0.99, "aug_shift": 6}, "stronger shift augmentation",
+                 "regularisation was the lever - find where it saturates"),
+    "ema0995": ({"ema": 0.995}, "longer averaging window (0.995 vs 0.99)",
+                "more averaging should help if the noise is step-to-step"),
+    "ema_aug3_mid2": ({"ema": 0.99, "aug_shift": 3, "loop": "middle", "n_cycles": 2},
+                      "the quality winner x the loop: does cheap depth still help once regularised?",
+                      "top ΔL, but rejected on CE_eff unless stopping pays for the extra pass"),
     "lr5e4": ({"_budget": {"lr": 5e-4}}, "half the LR: less seed variance at equal capacity",
               "R>1 if 1e-3 is too hot for 3.4k samples"),
     "ema_lr5e4": ({"ema": 0.99, "_budget": {"lr": 5e-4}}, "both stability knobs together",
@@ -79,6 +86,7 @@ PRESETS = {
     "batch1": ["depth3_d20", "depth4_d16", "mlp2", "mlp2_depth3", "swiglu"],
     "batch2": ["qk_norm", "layer_scale", "fact_emb8", "loop_mid2", "pool_last"],
     "batch3": ["ema099", "warmup300", "clip05", "aug3", "ema_aug3"],
+    "batch4": ["ema_aug6", "ema0995", "ema_aug3_mid2"],
 
 
 }
