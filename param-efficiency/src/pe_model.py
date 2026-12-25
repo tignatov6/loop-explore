@@ -307,6 +307,99 @@ class TinyCls(nn.Module):
 # token embedding and the classification head, so numbers stay comparable with
 # TinyCls (whose P_core is the block stack only).
 # --------------------------------------------------------------------------- #
+class GRN(nn.Module):
+    """Global Response Norm (ConvNeXt V2): per-channel scale from a global L2 summary."""
+
+    def __init__(self, d: int, eps: float = 1e-6):
+        super().__init__()
+        self.gamma, self.beta = nn.Parameter(torch.zeros(d, 1)), nn.Parameter(torch.zeros(d, 1))
+        self.eps = eps
+
+    def forward(self, x):
+        gx = torch.norm(x, p=2, dim=(1, 2), keepdim=True) / (x.shape[1] * x.shape[2])
+        nx = gx / (gx.mean(dim=-1, keepdim=True) + self.eps)
+        return self.gamma * (x * nx) + self.beta + x
+
+
+class ConvBlock(nn.Module):
+    """One conv block with optional gating (swiglu/geglu/glu), SE, GRN, norm, residual.
+
+    Gated convolutions split the channel budget in half, so a swiglu block costs the
+    same number of parameters as a plain Conv1d(d -> d, k): 2 * k * d * (d/2).
+    """
+
+    def __init__(self, d: int, k: int = 5, gate: str = "none", act: str = "gelu",
+                 norm: str = "none", res: bool = False, se: int = 0, grn: bool = False,
+                 dwsep: bool = False):
+        super().__init__()
+        self.gate, self.res = gate, res
+        self.norm = nn.LayerNorm(d) if norm == "ln" else None
+        h = d // 2 if gate in ("swiglu", "geglu", "glu") and d >= 8 else d
+        pad = k // 2
+        if gate in ("swiglu", "geglu", "glu"):
+            self.a = nn.Conv1d(d, h, k, padding=pad)
+            self.b = nn.Conv1d(d, h, k, padding=pad)
+            self.out = nn.Conv1d(h, d, 1)      # project back: +d^2/2 params, ~10% over plain
+        elif gate == "sglu":
+            self.a = nn.Conv1d(d, d, k, padding=pad)
+            self.b = nn.Conv1d(d, d, 1)          # cheap pointwise gate
+            self.out = None
+        elif dwsep:
+            self.a = nn.Conv1d(d, d, k, padding=pad, groups=d)
+            self.b = nn.Conv1d(d, d, 1)
+            self.out = None
+        else:
+            self.a, self.b, self.out = nn.Conv1d(d, d, k, padding=pad), None, None
+        self.act = {"silu": F.silu, "gelu": F.gelu, "sigmoid": torch.sigmoid}[act]
+        self.se = None
+        if se:
+            self.se = nn.Sequential(nn.Conv1d(d, max(2, d // se), 1), nn.SiLU(),
+                                    nn.Conv1d(max(2, d // se), d, 1), nn.Sigmoid())
+        self.grn = GRN(d) if grn else None
+
+    def forward(self, x):                      # x: (B, C, T)
+        h = self.norm(x.transpose(1, 2)).transpose(1, 2) if self.norm is not None else x
+        if self.gate == "sglu":
+            h = self.a(h) * torch.sigmoid(self.b(h))
+        elif self.b is not None and self.gate != "none":
+            h = self.out(self.a(h) * self.act(self.b(h)))
+        elif self.b is not None:
+            h = self.b(self.a(h))
+        else:
+            h = self.a(h)
+        if self.se is not None:
+            h = h * self.se(h.mean(-1, keepdim=True))
+        if self.grn is not None:
+            h = self.grn(h)
+        h = self.act(h) if self.gate == "none" else h
+        return x + h if self.res else h
+
+
+class TokenFFN(nn.Module):
+    """Channel-mixing FFN that keeps the (B, C, T) layout the conv stack uses."""
+
+    def __init__(self, d: int, kind: str = "swiglu", ratio: float = 2.0):
+        super().__init__()
+        hid = max(8, int(d * ratio))
+        self.ln = nn.LayerNorm(d)
+        self.kind = kind
+        if kind == "swiglu":
+            self.fc = nn.Linear(d, 2 * hid, bias=False)      # split into value/gate
+            self.proj = nn.Linear(hid, d, bias=False)
+        else:
+            self.fc = nn.Linear(d, hid)
+            self.proj = nn.Linear(hid, d)
+
+    def forward(self, x):
+        h = self.ln(x.transpose(1, 2))
+        if self.kind == "swiglu":
+            a, b = self.fc(h).chunk(2, dim=-1)
+            h = self.proj(a * F.silu(b))
+        else:
+            h = self.proj(F.gelu(self.fc(h)))
+        return x + h.transpose(1, 2)
+
+
 class AltModel(nn.Module):
     """arch='mlp' | 'deepset' | 'cnn' | 'gru' | 'lstm'.
 
@@ -320,6 +413,9 @@ class AltModel(nn.Module):
                  d_model: int = 24, n_layers: int = 1, n_heads: int = 4,
                  mlp_ratio: float = 4.0, arch: str = "gru", pool: str = "mean",
                  cnn_k: int = 5, cnn_layers: int = 2, share_cnn: bool = False,
+                 cnn_gate: str = "none", cnn_norm: str = "none", cnn_res: bool = False,
+                 cnn_se: int = 0, cnn_grn: bool = False, cnn_dwsep: bool = False,
+                 ffn: str = "none", ffn_ratio: float = 2.0,
                  **_unused):
         super().__init__()
         self.arch, self.d_model, self.n_layers = arch, d_model, n_layers
@@ -339,12 +435,19 @@ class AltModel(nn.Module):
             self.head = nn.Linear(d_model, n_classes)
         elif arch == "cnn":
             k, nl = int(cnn_k), max(1, int(cnn_layers))
-            conv = nn.Conv1d(d_model, d_model, k, padding=k // 2)
-            layers = [conv] if share_cnn else [
-                nn.Conv1d(d_model, d_model, k, padding=k // 2) for _ in range(nl)]
+            def mk():
+                _act = {"swiglu": "silu", "geglu": "gelu", "glu": "sigmoid"}.get(cnn_gate, "gelu")
+                return ConvBlock(d_model, k, gate=cnn_gate, act=_act,
+                                 norm=cnn_norm, res=cnn_res, se=cnn_se, grn=cnn_grn,
+                                 dwsep=cnn_dwsep)
+            blocks = [mk()] if share_cnn else [mk() for _ in range(nl)]
             body = []
-            for i in range(nl):                      # depth = passes, params = one conv
-                body += [layers[0] if share_cnn else layers[i], nn.GELU()]
+            for i in range(nl):                      # depth = passes, params = one block if shared
+                body += [blocks[0] if share_cnn else blocks[i]]
+                if cnn_gate == "none" and not cnn_res:
+                    body += [nn.GELU()]
+            if ffn != "none":                        # ConvNeXt-style feed-forward after the convs
+                body += [TokenFFN(d_model, kind=ffn, ratio=ffn_ratio)]
             self.core = nn.Sequential(*body)
             self.n_passes = nl
             self.head = nn.Linear(2 * d_model, n_classes)
