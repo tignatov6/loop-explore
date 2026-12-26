@@ -140,8 +140,11 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
         return {"records": [], "fit": None}
 
     # ---- dedupe: keep the most recent record per idea (re-runs supersede) ---- #
+    failed = [r for r in recs if r.get("error")]
     latest: dict[str, dict] = {}
     for r in recs:
+        if r.get("error"):
+            continue                   # a crashed run never supersedes a measured one
         latest[r["idea"]] = r          # journal is append-only => last wins
     recs = list(latest.values())
 
@@ -197,6 +200,9 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
                 "d_paired_std": float(d.std(ddof=1)) if len(d) > 1 else 0.0}
 
     out = []
+    for r in failed:                    # keep failures visible, marked invalid
+        out.append({**r, "decision": "invalid", "loss_med": None,
+                    "flag": "failed", "P_core": None, "acc_med": None})
     for r in recs:
         losses = [x["test_loss"] for x in r["runs"]]
         med = _median(losses)

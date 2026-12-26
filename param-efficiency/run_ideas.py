@@ -224,7 +224,7 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
                       "pool_mix": 1, "aug_shift": 3, "ema": 0.99, "zero_init": True},
                      "reuse point with zero-init branches", "stability of a hard-shared block"),
     "shp_d18": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 18,
-                 "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
+                 "n_heads": 2, "pool_mix": 1, "aug_shift": 3, "ema": 0.99},
                 "reuse point at width 18", "is 16-18 the sweet spot?"),
     "shp_aug3_nopool": ({"conv_mixer": 9, "share_blocks": True, "n_layers": 2, "d_model": 16,
                          "aug_shift": 3, "ema": 0.99},
@@ -478,7 +478,15 @@ def do_run(names: list[str], seeds: list[int], force: bool = False) -> None:
         cfg["tag"] = "idea"
         cfg["family"] = "conv9" if cfg.get("conv_mixer") else "plain"
         note = f"{hyp} | expected: {expect}"
-        rec = run_idea(name, cfg, seeds, note=note, budget=budget, journal=JOURNAL)
+        try:
+            rec = run_idea(name, cfg, seeds, note=note, budget=budget, journal=JOURNAL)
+        except Exception as e:                      # a broken config must not kill the sweep
+            print(f"{name:28s} FAILED: {type(e).__name__}: {e}", flush=True)
+            with open(JOURNAL, "a") as f:
+                f.write(json.dumps({"idea": name, "cfg": cfg, "note": note,
+                                    "error": f"{type(e).__name__}: {e}",
+                                    "runs": [], "seeds": seeds}) + "\n")
+            continue
         print(summarise(rec), flush=True)
 
 

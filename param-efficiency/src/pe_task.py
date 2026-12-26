@@ -22,7 +22,15 @@ _DATA_NAME = "mnist1d_40k.pkl" if REGIME else "mnist1d_data.pkl"
 DATA = Path(__file__).resolve().parents[1] / "data" / _DATA_NAME
 
 
+_CACHE: dict = {}
+
+
 def load(n_bins: int = 32, val_frac: float = 0.15, seed: int = 0):
+    """Cached load: the split and the binarisation are identical for every idea,
+    and on the 40k regime redoing them per seed was ~70 s of the ~97 s per idea."""
+    key = (str(DATA), n_bins, val_frac, seed)
+    if key in _CACHE:
+        return _CACHE[key]
     raw = pickle.load(open(DATA, "rb"))
     x = np.asarray(raw["x"], dtype=np.float64)          # [4000, 40]
     y = np.asarray(raw["y"], dtype=np.int64)
@@ -43,8 +51,10 @@ def load(n_bins: int = 32, val_frac: float = 0.15, seed: int = 0):
            "test": torch.from_numpy(q(x_test))}
     lab = {"train": torch.from_numpy(y[tr_idx]), "val": torch.from_numpy(y[val_idx]),
            "test": torch.from_numpy(y_test)}
-    return tok, lab, {"n_bins": n_bins, "n_classes": 10, "seq_len": x.shape[1],
-                      "n_train": len(tr_idx), "n_val": n_val, "n_test": len(x_test)}
+    out = (tok, lab, {"n_bins": n_bins, "n_classes": 10, "seq_len": x.shape[1],
+                      "n_train": len(tr_idx), "n_val": n_val, "n_test": len(x_test)})
+    _CACHE[key] = out
+    return out
 
 
 def unigram_entropy(labels_train: torch.Tensor, labels_eval: torch.Tensor) -> float:
