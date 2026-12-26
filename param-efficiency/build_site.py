@@ -16,8 +16,11 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-METRICS = ROOT / "runs" / "metrics.json"
-OUT = ROOT / "index.html"
+METRICS = ROOT / "runs" / "metrics.json"   # overridden below for the 40k regime
+REGIME = __import__("os").environ.get("PE_REGIME", "")
+SUF = f"_{REGIME}" if REGIME else ""
+METRICS = ROOT / "runs" / f"metrics{SUF}.json"
+OUT = ROOT / ("index.html" if not REGIME else f"index_{REGIME}.html")
 
 
 def main() -> None:

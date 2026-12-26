@@ -7,13 +7,19 @@ splits, fixed batch order - identical for every idea, as the protocol requires.
 """
 from __future__ import annotations
 
+import os
 import pickle
 from pathlib import Path
 
 import numpy as np
 import torch
 
-DATA = Path(__file__).resolve().parents[1] / "data" / "mnist1d_data.pkl"
+# Two regimes of the same task:
+#   ""    -> the shipped 4k train split (the original, noise-limited testbed)
+#   "40k" -> 40 000 train / 10 000 test drawn from the same generator (variant A)
+REGIME = os.environ.get("PE_REGIME", "")
+_DATA_NAME = "mnist1d_40k.pkl" if REGIME else "mnist1d_data.pkl"
+DATA = Path(__file__).resolve().parents[1] / "data" / _DATA_NAME
 
 
 def load(n_bins: int = 32, val_frac: float = 0.15, seed: int = 0):

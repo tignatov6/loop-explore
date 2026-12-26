@@ -26,7 +26,10 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-JOURNAL = ROOT / "runs" / "journal.jsonl"
+REGIME = __import__("os").environ.get("PE_REGIME", "")
+SUF = f"_{REGIME}" if REGIME else ""
+JOURNAL = ROOT / "runs" / f"journal{SUF}.jsonl"
+METRICS = ROOT / "runs" / f"metrics{SUF}.json"
 INFLATION_TARGET = 2.5          # the "150% better" target: R=2.5
 
 
@@ -69,10 +72,10 @@ def _median(xs: list[float]) -> float:
 # Project convention: efficiency % = (R_iso - 1) * 100, target 150% (= R 2.5).
 # --------------------------------------------------------------------------- #
 LADDERS = {
-    "cnn": ROOT / "runs" / "calibration_cnn.json",             # plain CNN + aug3 + ema
-    "convbest": ROOT / "runs" / "calibration_convbest.json",   # conv9 + aug3 + ema
-    "conv9": ROOT / "runs" / "calibration_conv9.json",         # conv9, plain recipe
-    "plain": ROOT / "runs" / "calibration.json",               # no conv at all
+    "cnn": ROOT / "runs" / f"calibration_cnn{SUF}.json",             # plain CNN + aug3 + ema
+    "convbest": ROOT / "runs" / f"calibration_convbest{SUF}.json",   # conv9 + aug3 + ema
+    "conv9": ROOT / "runs" / f"calibration_conv9{SUF}.json",         # conv9, plain recipe
+    "plain": ROOT / "runs" / f"calibration{SUF}.json",               # no conv at all
 }
 ALT_ARCH = ("mlp", "deepset", "cnn", "gru", "lstm")
 LADDER_LABEL = {
@@ -145,7 +148,7 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
     # ---- calibration: the *current* reference family only ---- #
     # runs/calibration.json is rewritten by every `calibrate` call, so it always
     # matches the widths the metric is meant to use (journal keeps superseded ones).
-    calib_file = ROOT / "runs" / "calibration.json"
+    calib_file = ROOT / "runs" / f"calibration{SUF}.json"
     per_w: dict[int, list[float]] = {}
     if calib_file.exists():
         data = json.loads(calib_file.read_text())
@@ -404,7 +407,7 @@ def build_metrics(journal: Path = JOURNAL, steps: int | None = None) -> dict:
 def main() -> None:
     steps = int(__import__("os").environ.get("PE_STEPS", 1500))
     m = build_metrics(steps=steps)
-    (ROOT / "runs" / "metrics.json").write_text(json.dumps(m, indent=2))
+    METRICS.write_text(json.dumps(m, indent=2))
     fit = m.get("fit") or {}
     print(f"records {len(m['records'])} | slope {fit.get('s', 0):.4f} nat/lnP "
           f"R2 {fit.get('r2', 0):.3f} resid {fit.get('residual_std', 0):.4f} | "

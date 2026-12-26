@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -21,8 +22,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from pe_run import run_idea, summarise  # noqa: E402
 
-JOURNAL = ROOT / "runs" / "journal.jsonl"
-CALIB = ROOT / "runs" / "calibration.json"
+REGIME = os.environ.get("PE_REGIME", "")          # "" = 4k task, "40k" = variant A
+SUF = f"_{REGIME}" if REGIME else ""
+JOURNAL = ROOT / "runs" / f"journal{SUF}.jsonl"
+CALIB = ROOT / "runs" / f"calibration{SUF}.json"
 
 # reference point for the ideas: dim 48, 2 layers (~55k core params)
 REF = {"d_model": 24, "n_layers": 2, "n_heads": 4, "mlp_ratio": 4.0}
@@ -359,6 +362,14 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
 }
 
 PRESETS = {
+    # every idea in the registry, chunked so one call stays inside the wall-clock cap
+    "all1": ['depth3_d20', 'depth4_d16', 'mlp2', 'mlp2_depth3', 'swiglu', 'qk_norm', 'layer_scale', 'fact_emb8', 'loop_mid2', 'pool_last', 'ema099', 'warmup300', 'clip05', 'aug3', 'ema_aug3', 'ema_mid2', 'ema_mlp2', 'ema_swiglu', 'ema_depth3', 'ema_aug6', 'ema0995', 'rmsnorm', 'conv_mixer', 'conv_k3', 'conv_k7'],
+    "all2": ['conv_k9', 'conv_k9_aug3', 'conv_k9_ema', 'conv_k11', 'conv_k7_ema', 'conv_k7_aug3', 'conv_patch2', 'patch2', 'mqa', 'gqa2', 'shared_blocks2', 'shared_blocks3', 'zero_init', 'relu2', 'attn_pool', 'conv9_base', 'conv9_rmsnorm', 'conv9_depth3_d20', 'conv9_mlp2', 'conv9_dil2', 'conv9_stack2', 'conv9_gate', 'conv9_aug3', 'conv9_ema', 'convonly2'],
+    "all3": ['convonly2_dil2', 'convonly2_gate', 'convonly3_d16', 'hybrid1', 'mx_k9k17', 'mx_k3k9k17', 'mx_pool', 'mx_pool_rank', 'mx_all', 'mx_k9k17_aug5', 'conv9_aug3_ema', 'mx_pool_noema', 'mx_pool_noaug', 'mx_pool_max', 'sh_conv9', 'sh_conv9_pool', 'sh3_conv9', 'sh2_d16', 'sh2_d16_pool', 'sh3_d16', 'sh4_d16', 'sh2_d20', 'sh2_d16_aug5', 'sh2_d16_nokv', 'shp_aug4'],
+    "all4": ['shp_ema995', 'shp_h2', 'shp_zeroinit', 'shp_d18', 'shp_aug3_nopool', 'shp_d12', 'shp_mlp2', 'shp_mlp2_d12', 'shp_mlp3', 'shp_d12_k17', 'shp_h1', 'shp_h2_zi', 'shp_h2_rms', 'shp_h2_relu2', 'shp_h1_zi', 'shp_h1_aug4', 'gru_d16', 'gru_d24', 'gru_d32', 'gru_d16_aug3', 'gru_d16_ema', 'lstm_d16', 'lstm_d24', 'cnn_d24', 'cnn_d24_aug3'],
+    "all5": ['cnn_d32', 'mlp_d8', 'deepset_d24', 'cnn_d16_aug3_ema', 'cnn_d24_aug3_ema', 'cnn_d32_aug3_ema', 'cnn_d48_aug3_ema', 'lstm_d24_aug3_ema', 'gru_d32_aug3_ema', 'cnn_k3_d32', 'cnn_k7_d32', 'cnn_k9_d32', 'cnn_l3_d32', 'cnn_l4_d32', 'cnn_share3_d32', 'conv_swiglu_d32', 'conv_geglu_d32', 'conv_glu_d32', 'conv_swiglu_res_d32', 'conv_swiglu_grn_d32', 'conv_se_d32', 'conv_dwsep_d32', 'conv_swiglu_ffn_d32', 'conv_swiglu_d24', 'conv_swiglu_d48'],
+    "all6": ['shp_swiglu', 'conv_geglu_d48', 'conv_swiglu_d48_res', 'conv_sglu_d32', 'conv_sglu_pt_d32', 'arch_best', 'ema_aug3_mid2', 'lr5e4', 'ema_lr5e4'],
+
     "batch1": ["depth3_d20", "depth4_d16", "mlp2", "mlp2_depth3", "swiglu"],
     "batch2": ["qk_norm", "layer_scale", "fact_emb8", "loop_mid2", "pool_last"],
     "batch3": ["ema099", "warmup300", "clip05", "aug3", "ema_aug3"],
@@ -425,10 +436,8 @@ def do_calibrate(seeds: list[int], family: str = "plain", widths: list[int] | No
     CALIB.parent.mkdir(parents=True, exist_ok=True)
     if family == "plain":
         out = CALIB
-    elif family in ("conv9", "convbest"):
-        out = CALIB.with_name(f"calibration_{family}.json")
     else:
-        out = CALIB.with_name(f"calibration_{family}.json")
+        out = CALIB.with_name(f"calibration_{family}{SUF}.json")
     if widths_was_subset and out.exists():
         old = json.loads(out.read_text())
         by_d = {int(p["d_model"]): p for p in old.get("points", [])}
@@ -443,7 +452,17 @@ def do_calibrate(seeds: list[int], family: str = "plain", widths: list[int] | No
     print("wrote", out)
 
 
-def do_run(names: list[str], seeds: list[int]) -> None:
+def _done_in_journal() -> set[str]:
+    if not JOURNAL.exists():
+        return set()
+    done = set()
+    for line in JOURNAL.read_text().splitlines():
+        if line.strip():
+            done.add(json.loads(line)["idea"])
+    return done
+
+
+def do_run(names: list[str], seeds: list[int], force: bool = False) -> None:
     for name in names:
         if name not in IDEAS:
             print(f"unknown idea {name}; see `list`")
@@ -470,6 +489,7 @@ def main() -> None:
     ap.add_argument("--seeds", default="0,1,2")
     ap.add_argument("--calib-seeds", default="0,1")
     ap.add_argument("--widths", default="")
+    ap.add_argument("--force", action="store_true", help="re-run ideas already in the journal")
     args = ap.parse_args()
     seeds = [int(s) for s in args.seeds.split(",")]
 
@@ -485,9 +505,9 @@ def main() -> None:
     if args.cmd == "preset":
         for p in args.names or list(PRESETS):
             print(f"== preset {p}")
-            do_run(PRESETS[p], seeds)
+            do_run(PRESETS[p], seeds, force=args.force)
         return
-    do_run(args.names, seeds)
+    do_run(args.names, seeds, force=args.force)
 
 
 if __name__ == "__main__":

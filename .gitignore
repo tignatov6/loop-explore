@@ -10,3 +10,6 @@ logs_smokeA/
 probes/*/fig_stage_c.png
 logs_stageA/
 data/oracle_*.pt
+
+# generated, reproducible via scripts/gen_mnist1d_40k.py
+param-efficiency/data/mnist1d_40k.pkl
