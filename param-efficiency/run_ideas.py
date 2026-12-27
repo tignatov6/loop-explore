@@ -350,6 +350,26 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
                       "the gate without halving the channel budget"),
     "conv_sglu_pt_d32": ({"arch": "cnn", "d_model": 32, "cnn_gate": "sglu", "aug_shift": 3, "ema": 0.99},
                          "cheap pointwise gate: conv(d->d) * sigmoid(conv1x1)", "gate cost ~20% params"),
+    # ---- variant B: synthetic long-range tasks (T=128), identical configs ----
+    "s_attn_d32": ({"d_model": 32}, "plain transformer d32: attention is the only global mixer",
+                   "baseline for a dependency that spans 128 tokens"),
+    "s_conv_d32": ({"conv_mixer": 9, "d_model": 32}, "transformer + depthwise conv k=9",
+                   "does the MNIST-1D winner transfer to long range?"),
+    "s_convonly_d32": ({"conv_mixer": 9, "conv_only": 2, "d_model": 32},
+                       "attention-free: dwconv + pointwise stack",
+                       "receptive field ~17 of 128: the sharp test of global mixing"),
+    "s_cnn_d32": ({"arch": "cnn", "d_model": 32}, "plain CNN, 2 conv layers k=5", "conv-only CNN"),
+    "s_cnn_k9l3": ({"arch": "cnn", "d_model": 32, "cnn_k": 9, "cnn_layers": 3},
+                   "CNN k=9, 3 layers (receptive field 25 of 128)", "how far does local stacking reach?"),
+    "s_cnn_d64": ({"arch": "cnn", "d_model": 64}, "wider CNN", "capacity on the long-range task"),
+    "s_gru_d32": ({"arch": "gru", "d_model": 32}, "GRU hidden 32", "recurrence: unbounded reach, cheap"),
+    "s_lstm_d32": ({"arch": "lstm", "d_model": 32}, "LSTM hidden 32", "gated recurrence"),
+    "s_mlp_d8": ({"arch": "mlp", "d_model": 8}, "flatten-the-sequence MLP", "no structure, position-only"),
+    "s_deepset_d32": ({"arch": "deepset", "d_model": 32}, "per-token MLP + mean pool",
+                      "global sum by construction - the natural fit for aggregating tasks"),
+    "s_pool_d32": ({"d_model": 32, "pool_mix": 1}, "transformer + broadcast mean",
+                   "cheap global summary on top of attention"),
+    "s_attn_d48": ({"d_model": 48}, "wider plain transformer", "capacity axis for attention"),
     "arch_best": ({"norm": "rms", "kv_heads": 1, "conv_mixer": 5}, "combination of the individually promising switches",
                   "additive gains if each is real"),
     "ema_aug3_mid2": ({"ema": 0.99, "aug_shift": 3, "loop": "middle", "n_cycles": 2},
@@ -362,6 +382,8 @@ IDEAS: dict[str, tuple[dict, str, str]] = {
 }
 
 PRESETS = {
+    "synth": ["s_attn_d32", "s_conv_d32", "s_convonly_d32", "s_cnn_d32", "s_cnn_k9l3", "s_cnn_d64",
+              "s_gru_d32", "s_lstm_d32", "s_mlp_d8", "s_deepset_d32", "s_pool_d32", "s_attn_d48"],
     # every idea in the registry, chunked so one call stays inside the wall-clock cap
     "all1": ['depth3_d20', 'depth4_d16', 'mlp2', 'mlp2_depth3', 'swiglu', 'qk_norm', 'layer_scale', 'fact_emb8', 'loop_mid2', 'pool_last', 'ema099', 'warmup300', 'clip05', 'aug3', 'ema_aug3', 'ema_mid2', 'ema_mlp2', 'ema_swiglu', 'ema_depth3', 'ema_aug6', 'ema0995', 'rmsnorm', 'conv_mixer', 'conv_k3', 'conv_k7'],
     "all2": ['conv_k9', 'conv_k9_aug3', 'conv_k9_ema', 'conv_k11', 'conv_k7_ema', 'conv_k7_aug3', 'conv_patch2', 'patch2', 'mqa', 'gqa2', 'shared_blocks2', 'shared_blocks3', 'zero_init', 'relu2', 'attn_pool', 'conv9_base', 'conv9_rmsnorm', 'conv9_depth3_d20', 'conv9_mlp2', 'conv9_dil2', 'conv9_stack2', 'conv9_gate', 'conv9_aug3', 'conv9_ema', 'convonly2'],

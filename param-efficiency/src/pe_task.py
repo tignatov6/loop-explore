@@ -18,7 +18,7 @@ import torch
 #   ""    -> the shipped 4k train split (the original, noise-limited testbed)
 #   "40k" -> 40 000 train / 10 000 test drawn from the same generator (variant A)
 REGIME = os.environ.get("PE_REGIME", "")
-_DATA_NAME = "mnist1d_40k.pkl" if REGIME else "mnist1d_data.pkl"
+_DATA_NAME = "mnist1d_40k.pkl" if REGIME == "40k" else "mnist1d_data.pkl"
 DATA = Path(__file__).resolve().parents[1] / "data" / _DATA_NAME
 
 
@@ -28,9 +28,14 @@ _CACHE: dict = {}
 def load(n_bins: int = 32, val_frac: float = 0.15, seed: int = 0):
     """Cached load: the split and the binarisation are identical for every idea,
     and on the 40k regime redoing them per seed was ~70 s of the ~97 s per idea."""
-    key = (str(DATA), n_bins, val_frac, seed)
+    key = (str(REGIME), n_bins, val_frac, seed)
     if key in _CACHE:
         return _CACHE[key]
+    if REGIME.startswith("synth_"):          # variant B: generated, unlimited data
+        from pe_synth import make_dataset
+        out = make_dataset(REGIME.split("_", 1)[1], seed=seed)
+        _CACHE[key] = out
+        return out
     raw = pickle.load(open(DATA, "rb"))
     x = np.asarray(raw["x"], dtype=np.float64)          # [4000, 40]
     y = np.asarray(raw["y"], dtype=np.int64)
