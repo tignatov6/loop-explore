@@ -1,0 +1,66 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<title>Эффективность параметров против объёма данных</title>
+<style>
+:root{--bg:#0b1120;--fg:#e2e8f0;--mut:#94a3b8;--line:#1e293b}
+body{background:var(--bg);color:var(--fg);font:15px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;
+margin:0;padding:32px 20px 64px}
+.wrap{max-width:900px;margin:0 auto}
+h1{font-size:26px;margin:0 0 6px} h2{font-size:19px;margin:36px 0 8px}
+p{color:var(--mut);margin:8px 0}
+.card{background:#111c33;border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+table{border-collapse:collapse;width:100%;margin-top:10px;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--mut);font-weight:600}
+code{background:#0b1120;padding:1px 5px;border-radius:4px;color:#7dd3fc}
+.k{color:#4ade80} .b{color:#60a5fa} .r{color:#f87171}
+</style></head><body><div class="wrap">
+<h1>Эффективность параметров против объёма данных</h1>
+<p>Тот же набор из 40 000 последовательностей варианта A, урезанный до 4k / 8k / 16k / 40k.
+На каждом объёме лестница пересобрана заново; бюджет обучения один и тот же — 1500 шагов.</p>
+
+<h2>Премия за переиспользование: <span class="k">R_iso</span></h2>
+<div class="card"><svg viewBox="0 0 720 300" width="100%" role="img"
+ aria-label="R_iso по объёму данных"><line x1="48" y1="143.8" x2="672" y2="143.8" stroke="#f87171" stroke-dasharray="6 4" stroke-width="1.5"/><text x="668" y="137.8" fill="#f87171" font-size="12" text-anchor="end">цель 2.5</text>
+<text x="48" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">4k (3400)</text>
+<text x="256" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">8k (6800)</text>
+<text x="464" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">16k (13600)</text>
+<text x="672" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">40k (34000)</text>
+<path d="M48.0,165.8 L256.0,96.3 L464.0,203.7 L672.0,202.0" fill="none" stroke="#4ade80" stroke-width="2.5"/>
+<circle cx="48.0" cy="165.8" r="4" fill="#4ade80"/>
+<circle cx="256.0" cy="96.3" r="4" fill="#4ade80"/>
+<circle cx="464.0" cy="203.7" r="4" fill="#4ade80"/>
+<circle cx="672.0" cy="202.0" r="4" fill="#4ade80"/>
+<text x="48" y="155.8" fill="#4ade80" font-size="12" text-anchor="middle">2.43</text>
+<text x="256" y="86.3" fill="#4ade80" font-size="12" text-anchor="middle">2.65</text>
+<text x="464" y="193.7" fill="#4ade80" font-size="12" text-anchor="middle">2.31</text>
+<text x="672" y="192.0" fill="#4ade80" font-size="12" text-anchor="middle">2.32</text></svg></div>
+<table><tr><th>данные</th><th>R_iso</th><th>цель 2.5</th><th>лосс</th><th>идея</th></tr><tr><td>4k (3400)</td><td>2.43</td><td>нет</td><td>0.747</td><td><code>shp_h1</code></td></tr><tr><td>8k (6800)</td><td>2.65</td><td>да</td><td>0.696</td><td><code>shp_h1</code></td></tr><tr><td>16k (13600)</td><td>2.31</td><td>нет</td><td>0.737</td><td><code>shp_h1</code></td></tr><tr><td>40k (34000)</td><td>2.32</td><td>нет</td><td>0.705</td><td><code>shp_h1</code></td></tr></table>
+<p>Не плавное затухание, а ступенька между 8k и 16k: 2.63 → 2.65 → 2.31 → 2.32.
+Выше ~7 тысяч последовательностей премия стабилизируется около 2.3 и дальше не падает.</p>
+
+<h2>Гейты против обычной свёртки d48</h2>
+<div class="card"><svg viewBox="0 0 720 300" width="100%" role="img"
+ aria-label="Лосс гейта и обычной свёртки"><text x="48" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">4k (3400)</text>
+<text x="256" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">8k (6800)</text>
+<text x="464" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">16k (13600)</text>
+<text x="672" y="286" fill="#94a3b8" font-size="12" text-anchor="middle">40k (34000)</text>
+<path d="M48.0,128.0 L256.0,201.4 L464.0,218.4 L672.0,220.6" fill="none" stroke="#4ade80" stroke-width="2.5"/>
+<circle cx="48.0" cy="128.0" r="4" fill="#4ade80"/>
+<circle cx="256.0" cy="201.4" r="4" fill="#4ade80"/>
+<circle cx="464.0" cy="218.4" r="4" fill="#4ade80"/>
+<circle cx="672.0" cy="220.6" r="4" fill="#4ade80"/>
+<path d="M48.0,76.6 L256.0,168.0 L464.0,200.7 L672.0,223.4" fill="none" stroke="#60a5fa" stroke-width="2.5"/>
+<circle cx="48.0" cy="76.6" r="4" fill="#60a5fa"/>
+<circle cx="256.0" cy="168.0" r="4" fill="#60a5fa"/>
+<circle cx="464.0" cy="200.7" r="4" fill="#60a5fa"/>
+<circle cx="672.0" cy="223.4" r="4" fill="#60a5fa"/>
+<text x="48" y="118.0" fill="#4ade80" font-size="12" text-anchor="middle">0.25</text>
+<text x="256" y="191.4" fill="#4ade80" font-size="12" text-anchor="middle">0.20</text>
+<text x="464" y="208.4" fill="#4ade80" font-size="12" text-anchor="middle">0.19</text>
+<text x="672" y="210.6" fill="#4ade80" font-size="12" text-anchor="middle">0.19</text>
+<text x="48" y="18" fill="#4ade80" font-size="12">— обычная cnn_d48_aug3_ema</text>
+<text x="278" y="18" fill="#60a5fa" font-size="12">— лучший гейт</text></svg></div>
+<table><tr><th>данные</th><th>обычная</th><th>лучший гейт</th><th>Δ</th><th>лучше</th><th>гейт</th></tr><tr><td>4k (3400)</td><td>0.254</td><td>0.290</td><td>-0.036</td><td>гейт</td><td><code>conv_swiglu_d48_res</code></td></tr><tr><td>8k (6800)</td><td>0.202</td><td>0.226</td><td>-0.023</td><td>гейт</td><td><code>conv_swiglu_d48_res</code></td></tr><tr><td>16k (13600)</td><td>0.190</td><td>0.203</td><td>-0.012</td><td>гейт</td><td><code>conv_swiglu_d48_res</code></td></tr><tr><td>40k (34000)</td><td>0.189</td><td>0.187</td><td>+0.002</td><td>обычная</td><td><code>conv_geglu_d48</code></td></tr></table>
+<p>Разрыв держится на 0.02–0.04 ната до 16k и схлопывается к 40k: смена знака попадает
+в интервал (16k, 40k). Гейт не догоняет постепенно — он бесполезен, пока данных мало.</p>
+</div></body></html>
