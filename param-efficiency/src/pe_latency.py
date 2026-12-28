@@ -47,7 +47,12 @@ def main() -> None:
                 and r.get("loss_med") is not None and r.get("P_core")]
         best = sorted(pool, key=lambda r: r["loss_med"])[:TOP_N - 2]
         # always measured: the reuse champion and a reference CNN of the same order of size
-        extra = {r["idea"]: r for r in pool if r["idea"] in ("shp_h1", "cnn_d64")}
+        wanted = {"shp_h1", "cnn_d64"}
+        pp = ROOT / "runs" / "pareto.json"
+        if pp.exists():                      # every model the selection rule recommends
+            for x in json.loads(pp.read_text()).get(f"{reg}_picks", []):
+                wanted.add(x["idea"])
+        extra = {r["idea"]: r for r in pool if r["idea"] in wanted}
         ideas = best + [r for k, r in extra.items() if r not in best]
         for r in ideas:
             cfg = {k: v for k, v in (r.get("cfg") or {}).items()
