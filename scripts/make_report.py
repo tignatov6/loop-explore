@@ -936,8 +936,13 @@ def _pe_gate_rows() -> list[list[str]]:
             continue
         gname, grec = min(gates, key=lambda kv: kv[1]["loss_med"])
         d = plain["loss_med"] - grec["loss_med"]
-        out.append([lbl, f"{plain['loss_med']:.3f}", f"{grec['loss_med']:.3f}",
-                    f"{d:+.3f}", "plain conv" if d < 0 else "gate", gname.replace("conv_", "")])
+        import math as _m
+
+        se = _m.sqrt(plain.get("loss_std_seed", 0) ** 2 / len(plain["runs"])
+                     + grec.get("loss_std_seed", 0) ** 2 / len(grec["runs"]))
+        out.append([lbl, f"{plain['loss_med']:.3f}", f"{grec['loss_med']:.3f}", f"{d:+.3f}",
+                    f"{2 * se:.3f}", "noise" if abs(d) < 2 * se else "outside",
+                    gname.replace("conv_", "")])
     return out
 
 
@@ -953,8 +958,9 @@ def _pe_scale_rows() -> list[list[str]]:
         shp = recs.get("shp_h1")
         if not shp or not shp.get("R_iso"):
             continue
-        out.append([lbl, f"{shp['R_iso']:.2f}", f"{shp['loss_med']:.3f}", f"{shp['P_core']}",
-                    "yes" if shp["R_iso"] >= 2.5 else "no"])
+        ci = shp.get("R_iso_ci") or shp.get("R_ci") or [None, None]
+        ci_s = f"[{ci[0]:.2f}, {ci[1]:.2f}]" if ci[0] is not None else "-"
+        out.append([lbl, f"{shp['R_iso']:.2f}", ci_s, f"{shp['loss_med']:.3f}", f"{len(shp['runs'])}"])
     return out
 
 
@@ -1034,33 +1040,37 @@ def _pe_story(P, H1, H2, B, mktable, Spacer) -> list:
     gate = _pe_gate_rows()
     if gate:
         els.append(H2("7.2 Gated convolutions: a crossover, not a verdict"))
-        df = pd.DataFrame(gate, columns=["train", "plain", "gate", "delta", "better", "gate_type"])
+        df = pd.DataFrame(gate, columns=["train", "plain", "gate", "delta", "band", "verdict", "gate_type"])
         els.append(mktable(df, [("train", "train"), ("plain", "plain conv d48"),
-                                ("gate", "best gated d48"), ("delta", "delta (plain - gate)"),
-                                ("better", "better"), ("gate_type", "gate")],
-                           fontsize=7.6, colw=[2.2 * cm, 3.0 * cm, 3.0 * cm, 3.2 * cm, 2.4 * cm, 2.4 * cm]))
-        els.append(P("On 3.4k sequences the gated variants lose by 0.02-0.15 nat, which is why an "
-                     "earlier round rejected them. The gap does not shrink smoothly: it stays at "
-                     "0.02-0.04 nat up to 13.6k and collapses to ~0.002 nat by 34k, where GeGLU d48 "
-                     "is the best absolute result of the whole sweep (0.187 nat, 94.1%). Gating is "
-                     "not a better prior - it is a larger effective capacity that needs data, and "
-                     "on a small testbed it is pure cost."))
+                                ("gate", "best gated d48"), ("delta", "delta (plain-gate)"),
+                                ("band", "2*SE(delta)"), ("verdict", "vs noise"), ("gate_type", "gate")],
+                           fontsize=7.4, colw=[1.9 * cm, 2.7 * cm, 2.7 * cm, 2.9 * cm, 2.5 * cm, 2.3 * cm, 2.2 * cm]))
+        els.append(P("At 3.4k the gated variants lose 0.02-0.15 nat, which is why an earlier round "
+                     "rejected them; <b>only the gates without a residual path (GeGLU, SwiGLU) clear "
+                     "the noise band there (-0.15 nat)</b>, while SwiGLU+res does not. From 8k on, no "
+                     "gate differs from the plain convolution beyond the noise band: gating stops being "
+                     "harmful rather than becoming better. The best absolute loss of the whole sweep is "
+                     "GeGLU d48 at 34k (0.187 nat, 94.1%), but that is a tie with the plain "
+                     "convolution (0.189) - reported as a tie, not as a win."))
 
     scale = _pe_scale_rows()
     if scale:
         els.append(H2("7.3 The reuse premium as a function of data"))
-        df = pd.DataFrame(scale, columns=["train", "R_iso", "loss", "P_core", "target"])
-        els.append(mktable(df, [("train", "train"), ("R_iso", "R_iso"), ("loss", "loss"),
-                                ("P_core", "P_core"), ("target", "R_iso >= 2.5")],
-                           fontsize=7.6, colw=[2.6 * cm, 2.6 * cm, 2.6 * cm, 2.8 * cm, 3.0 * cm]))
-        els.append(P("The same configuration (one block reused twice, P_core = 3312) is measured at "
-                     "four volumes. Parameter reuse is worth 2.43-2.65x at 3.4k-6.8k sequences, then "
-                     "the premium steps down to 2.31 at 13.6k and stays there (2.32 at 34k, i.e. no "
-                     "further decay while the data grows 2.5x). The 150% target is therefore a "
-                     "property of the data regime, not of the method: it holds below ~7k training "
-                     "sequences under this budget and stops holding above ~14k. The step - not a "
-                     "smooth decay - is the non-obvious part, and it is why the two-point comparison "
-                     "of variant A was not enough to state the trend."))
+        df = pd.DataFrame(scale, columns=["train", "R_iso", "ci", "loss", "n"])
+        els.append(mktable(df, [("train", "train"), ("R_iso", "R_iso"), ("ci", "95% CI"),
+                                ("loss", "loss"), ("n", "seeds")],
+                           fontsize=7.6, colw=[2.6 * cm, 2.6 * cm, 4.0 * cm, 2.6 * cm, 2.0 * cm]))
+        rs = [f"{r[1]} at {r[0]}" for r in scale]
+        els.append(P("The same configuration (one block reused twice, P_core = 3312) is measured at four "
+                     "volumes with six seeds each: " + "; ".join(rs) + ". Reuse is worth roughly "
+                     "2.0-2.7x at every volume, i.e. +100..+170% parameters at equal loss. The "
+                     "<b>dependence on data volume is not resolved by this experiment</b>: the 95% "
+                     "intervals are about +/-0.6 wide and the differences between volumes (0.03-0.72) "
+                     "are of the same order. The 150% target falls inside the confidence interval at "
+                     "all four volumes, so neither 'reached' nor 'missed' can be claimed at this "
+                     "number of seeds. An earlier reading of these four points on three seeds "
+                     "suggested a step between 6.8k and 13.6k; with six seeds that step does not "
+                     "reproduce and is withdrawn as a sampling artefact."))
 
     vb = _pe_variant_b_rows()
     if vb:
