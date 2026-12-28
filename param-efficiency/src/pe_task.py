@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import pickle
+import re
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +19,8 @@ import torch
 #   ""    -> the shipped 4k train split (the original, noise-limited testbed)
 #   "40k" -> 40 000 train / 10 000 test drawn from the same generator (variant A)
 REGIME = os.environ.get("PE_REGIME", "")
-_DATA_NAME = "mnist1d_40k.pkl" if REGIME == "40k" else "mnist1d_data.pkl"
+_NK = re.fullmatch(r"(\d+)k", REGIME)          # "8k", "16k", "40k": budgets carved from the 40k draw
+_DATA_NAME = "mnist1d_40k.pkl" if (REGIME == "40k" or _NK) else "mnist1d_data.pkl"
 DATA = Path(__file__).resolve().parents[1] / "data" / _DATA_NAME
 
 
@@ -39,6 +41,10 @@ def load(n_bins: int = 32, val_frac: float = 0.15, seed: int = 0):
     raw = pickle.load(open(DATA, "rb"))
     x = np.asarray(raw["x"], dtype=np.float64)          # [4000, 40]
     y = np.asarray(raw["y"], dtype=np.int64)
+    if _NK and REGIME != "40k":
+        # data-budget curve: the same draw, truncated to N training sequences
+        n_keep = int(_NK.group(1)) * 1000
+        x, y = x[:n_keep], y[:n_keep]
     x_test = np.asarray(raw["x_test"], dtype=np.float64)
     y_test = np.asarray(raw["y_test"], dtype=np.int64)
 
