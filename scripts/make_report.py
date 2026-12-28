@@ -1092,7 +1092,28 @@ def _pe_story(P, H1, H2, B, mktable, Spacer) -> list:
                      "holds. Conclusion: the local prior pays only when the structure is local; "
                      "global mixing is not replaceable by depth or width of convolution."))
 
-    els.append(H2("7.5 What this means for a local CPU model"))
+    lat = _pe_load("latency.json")
+    if lat:
+        els.append(H2("7.5 Cost of the winners on one CPU thread"))
+        rows_l = [[r["regime"], r["idea"], f"{r['loss']:.3f}", f"{r['P_core']}",
+                   f"{r['ms_b1']:.2f}", f"{r['ms_b32']:.2f}", f"{r['us_per_token']:.1f}"]
+                  for r in lat if "error" not in r]
+        df = pd.DataFrame(rows_l, columns=["regime", "idea", "loss", "P_core", "b1", "b32", "tok"])
+        els.append(mktable(df, [("regime", "data"), ("idea", "model"), ("loss", "loss"),
+                                ("P_core", "P_core"), ("b1", "ms b=1"), ("b32", "ms b=32"),
+                                ("tok", "us/token")], fontsize=7.0,
+                           colw=[1.7 * cm, 4.6 * cm, 1.9 * cm, 2.2 * cm, 2.1 * cm, 2.1 * cm, 2.1 * cm]))
+        els.append(P("One thread, median of three repeats of 200 forwards, sequence length 40. "
+                     "Parameter efficiency and compute efficiency point in different directions: the "
+                     "reuse champion (3312 parameters) is three times <i>slower</i> per sequence than a "
+                     "plain CNN with 14400 parameters (0.6 ms against 0.2 ms), because its two attention "
+                     "passes cost more than seven times the weights. On a CPU-only local model the "
+                     "convolution is both the cheaper and the faster family; parameter count alone is "
+                     "the wrong selection criterion. The measurement window was not perfectly quiet "
+                     "(the Stage A run occupied the other core), so these are upper bounds; the "
+                     "ranking, however, is stable across repeats."))
+
+    els.append(H2("7.6 What this means for a local CPU model"))
     for t in (
         "<b>Keep global mixing, size it to the distance you need.</b> A small attention block is "
         "the only component in this study that keeps working when the dependency spans the "
@@ -1105,10 +1126,14 @@ def _pe_story(P, H1, H2, B, mktable, Spacer) -> list:
         "<b>Local priors are not free capacity.</b> A convolution next to attention adds nothing on "
         "a global task, so including one should be justified by measured local structure, not by "
         "the MNIST-1D result alone.",
+        "<b>Count the time, not only the weights.</b> The smallest model on the board is not the "
+        "fastest: a 3312-parameter reuse model costs 3x more per sequence than a 14400-parameter "
+        "CNN. For a local CPU model the selection rule should be quality per millisecond, with "
+        "parameters as a secondary constraint.",
     ):
         els.append(B(t))
 
-    els.append(H2("7.6 Limitations of the parameter-efficiency track"))
+    els.append(H2("7.7 Limitations of the parameter-efficiency track"))
     for t in (
         "Equal step budget (1500) with unequal epochs: on 34k sequences that is ~1.5 epochs and on "
         "3.4k it is ~28, so the cross-volume comparison mixes data volume with optimisation. "
