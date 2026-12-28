@@ -1113,7 +1113,36 @@ def _pe_story(P, H1, H2, B, mktable, Spacer) -> list:
                      "(the Stage A run occupied the other core), so these are upper bounds; the "
                      "ranking, however, is stable across repeats."))
 
-    els.append(H2("7.6 What this means for a local CPU model"))
+    par = _pe_load("pareto.json")
+    if par:
+        els.append(H2("7.6 Selection rule under a budget (34k data)"))
+        picks = par.get("40k_picks") or []
+        if picks:
+            rows_p = [[("params" if x["kind"] == "params" else "flops"),
+                       (f"<= {x['budget']:.0f}" if x["kind"] == "params" else f"<= {x['budget']:.2e}"),
+                       x["idea"], f"{x['loss']:.3f}", f"{x['P_core']}",
+                       (f"{x['flops']:.2e}" if x.get("flops") else "-"),
+                       (f"{x['ms_b1']:.2f}" if x.get("ms_b1") else "-")] for x in picks]
+            df = pd.DataFrame(rows_p, columns=["kind", "budget", "idea", "loss", "P", "flops", "ms"])
+            els.append(mktable(df, [("kind", "budget on"), ("budget", "budget"), ("idea", "best model"),
+                                    ("loss", "loss"), ("P", "P_core"), ("flops", "flops/seq"),
+                                    ("ms", "ms b=1")], fontsize=7.2,
+                               colw=[1.9 * cm, 2.4 * cm, 4.2 * cm, 1.7 * cm, 1.9 * cm, 2.2 * cm, 1.8 * cm]))
+        fr = par.get("40k_P_core") or []
+        if fr:
+            els.append(P("Pareto front in loss against parameter count (34k data, every idea of the "
+                         "sweep): " + "; ".join(f"{x['idea']} {x['value']:.0f}p/{x['loss']:.3f}" for x in fr)
+                         + "."))
+        els.append(P("The two fronts disagree, and that is the actionable part. Under a tight "
+                     "<b>parameter</b> budget the reuse variants own the front (three reuse points "
+                     "between 2.3k and 5k parameters), because one block applied twice is the cheapest "
+                     "capacity available. Under a <b>compute</b> budget the conv family takes over above "
+                     "~9k parameters and never gives the front back: the same loss that costs a reuse "
+                     "model 6.4e7 flops per sequence costs a CNN 3.6e8 only if one insists on reuse. "
+                     "For a CPU-only local model the honest rule is therefore: choose the budget you are "
+                     "actually constrained by, then read the corresponding front."))
+
+    els.append(H2("7.7 What this means for a local CPU model"))
     for t in (
         "<b>Keep global mixing, size it to the distance you need.</b> A small attention block is "
         "the only component in this study that keeps working when the dependency spans the "
@@ -1133,7 +1162,7 @@ def _pe_story(P, H1, H2, B, mktable, Spacer) -> list:
     ):
         els.append(B(t))
 
-    els.append(H2("7.7 Limitations of the parameter-efficiency track"))
+    els.append(H2("7.8 Limitations of the parameter-efficiency track"))
     for t in (
         "Equal step budget (1500) with unequal epochs: on 34k sequences that is ~1.5 epochs and on "
         "3.4k it is ~28, so the cross-volume comparison mixes data volume with optimisation. "
